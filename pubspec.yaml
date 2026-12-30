@@ -1,4 +1,4 @@
-name: modular_pdf_app
+name: mpdf_app
 description: Modular PDF workspace with Rust core and Flutter UI.
 publish_to: 'none'
 version: 1.0.0+1
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  file_picker: ^8.1.2
 
 flutter:
   uses-material-design: true

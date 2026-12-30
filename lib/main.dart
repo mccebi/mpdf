@@ -21,61 +21,117 @@ enum ToolbarSnapEdge { right, left, top }
 
 enum FileViewMode { grid, list }
 
-class ThemeSpec {
-  const ThemeSpec({
-    required this.base,
-    required this.glass,
+enum HomeBlockId { openFile, recents, favorites, tools }
+
+class LiquidGlassSurface extends StatelessWidget {
+  const LiquidGlassSurface({
+    super.key,
+    required this.child,
+    required this.enabled,
+    required this.tint,
+    required this.borderColor,
+    required this.isDark,
+    this.radius = 16,
+    this.sigma = 18,
+    this.padding,
   });
+
+  final Widget child;
+  final bool enabled;
+  final Color tint;
+  final Color borderColor;
+  final bool isDark;
+  final double radius;
+  final double sigma;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final fillColor = enabled
+        ? tint.withValues(alpha: isDark ? 0.56 : 0.68)
+        : tint;
+
+    final inner = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: enabled
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? 0.14 : 0.42),
+                  fillColor,
+                  Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                ],
+              )
+            : null,
+        color: enabled ? null : fillColor,
+        border: Border.all(
+          color: enabled
+              ? Colors.white.withValues(alpha: isDark ? 0.22 : 0.65)
+              : borderColor,
+          width: enabled ? 1.1 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: enabled ? 0.14 : 0.06),
+            blurRadius: enabled ? 24 : 10,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
+    );
+
+    if (!enabled) return inner;
+
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: inner,
+        ),
+      ),
+    );
+  }
+}
+
+class ThemeSpec {
+  const ThemeSpec({required this.base, required this.glass});
 
   final BaseThemeMode base;
   final bool glass;
 
   bool get isDark => base == BaseThemeMode.darkOled;
 
-  Color get canvasBg {
-    switch (base) {
-      case BaseThemeMode.lightMat:
-        return const Color(0xFFECEFF4);
-      case BaseThemeMode.darkOled:
-        return const Color(0xFF000000);
-      case BaseThemeMode.sepia:
-        return const Color(0xFFEAE0CE);
-    }
-  }
+  Color get canvasBg => switch (base) {
+        BaseThemeMode.lightMat => const Color(0xFFE9EEF5),
+        BaseThemeMode.darkOled => const Color(0xFF000000),
+        BaseThemeMode.sepia => const Color(0xFFE8DEC9),
+      };
 
-  Color get pageBg {
-    switch (base) {
-      case BaseThemeMode.lightMat:
-        return const Color(0xFFFFFFFF);
-      case BaseThemeMode.darkOled:
-        return const Color(0xFF111317);
-      case BaseThemeMode.sepia:
-        return const Color(0xFFFBF5E8);
-    }
-  }
+  Color get pageBg => switch (base) {
+        BaseThemeMode.lightMat => const Color(0xFFFFFFFF),
+        BaseThemeMode.darkOled => const Color(0xFF101318),
+        BaseThemeMode.sepia => const Color(0xFFFAF3E4),
+      };
 
-  Color get chromeBg {
-    final baseChrome = switch (base) {
-      BaseThemeMode.lightMat => const Color(0xFFF8F9FB),
-      BaseThemeMode.darkOled => const Color(0xFF0B0D10),
-      BaseThemeMode.sepia => const Color(0xFFF3EAD8),
-    };
-    return glass ? baseChrome.withValues(alpha: 0.78) : baseChrome;
-  }
+  Color get chromeBg => switch (base) {
+        BaseThemeMode.lightMat => const Color(0xFFF7F9FC),
+        BaseThemeMode.darkOled => const Color(0xFF0A0D12),
+        BaseThemeMode.sepia => const Color(0xFFF2E8D5),
+      };
 
-  Color get borderColor {
-    switch (base) {
-      case BaseThemeMode.lightMat:
-        return const Color(0xFFE1E5EC);
-      case BaseThemeMode.darkOled:
-        return const Color(0xFF232730);
-      case BaseThemeMode.sepia:
-        return const Color(0xFFD8CCB6);
-    }
-  }
+  Color get borderColor => switch (base) {
+        BaseThemeMode.lightMat => const Color(0xFFDCE2EC),
+        BaseThemeMode.darkOled => const Color(0xFF232833),
+        BaseThemeMode.sepia => const Color(0xFFD6C9B0),
+      };
 
-  Color get textPrimary => isDark ? const Color(0xFFF2F4F8) : const Color(0xFF191C22);
-  Color get textSecondary => isDark ? const Color(0xFF9AA3B2) : const Color(0xFF5D6573);
+  Color get textSecondary =>
+      isDark ? const Color(0xFF9AA4B4) : const Color(0xFF5C6575);
 }
 
 class PdfTabItem {
@@ -90,6 +146,7 @@ class PdfTabItem {
     this.currentPage = 1,
     this.history = const [],
     this.bookmarks = const [],
+    this.favorite = false,
   });
 
   final String id;
@@ -102,6 +159,7 @@ class PdfTabItem {
   int currentPage;
   List<int> history;
   List<int> bookmarks;
+  bool favorite;
 }
 
 class WorkspaceBubble {
@@ -146,27 +204,31 @@ class MpdfApp extends StatelessWidget {
     return MaterialApp(
       title: 'mpdf',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF1D6FEB),
-      ),
-      home: const MpdfHomeShell(),
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF1D6FEB)),
+      home: const MpdfShell(),
     );
   }
 }
 
-class MpdfHomeShell extends StatefulWidget {
-  const MpdfHomeShell({super.key});
+class MpdfShell extends StatefulWidget {
+  const MpdfShell({super.key});
 
   @override
-  State<MpdfHomeShell> createState() => _MpdfHomeShellState();
+  State<MpdfShell> createState() => _MpdfShellState();
 }
 
-class _MpdfHomeShellState extends State<MpdfHomeShell> {
+class _MpdfShellState extends State<MpdfShell> {
   AppSection _section = AppSection.home;
   BaseThemeMode _baseTheme = BaseThemeMode.lightMat;
-  bool _glassEnabled = false;
+  bool _glassEnabled = true;
   FileViewMode _fileViewMode = FileViewMode.grid;
+
+  List<HomeBlockId> _homeOrder = [
+    HomeBlockId.openFile,
+    HomeBlockId.tools,
+    HomeBlockId.recents,
+    HomeBlockId.favorites,
+  ];
 
   bool _hintDismissed = false;
   bool _sidebarOpen = false;
@@ -189,7 +251,6 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   bool _scrubberVisible = false;
   bool _draggingScrubber = false;
   Timer? _scrubberTimer;
-
   bool _addMenuExpanded = false;
 
   final List<String> _folders = ['Root', 'FCOM / Manuals', 'LVO Notes'];
@@ -198,6 +259,18 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   final List<PdfTabItem> _docs = [
     PdfTabItem(
       id: 'd1',
+      title: 'LVO',
+      folder: 'LVO Notes',
+      path: 'local://LVO.pdf',
+      pageCount: 26,
+      sizeLabel: '3.4 MB',
+      createdAt: '2026-12-19',
+      currentPage: 5,
+      bookmarks: [5],
+      favorite: true,
+    ),
+    PdfTabItem(
+      id: 'd2',
       title: 'FCOM 210824',
       folder: 'FCOM / Manuals',
       path: 'local://FCOM_210824.pdf',
@@ -207,17 +280,6 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
       currentPage: 881,
       bookmarks: [120, 881],
     ),
-    PdfTabItem(
-      id: 'd2',
-      title: 'LVO_CAT2_CAT3_TR',
-      folder: 'LVO Notes',
-      path: 'local://LVO_CAT2_CAT3_TR.pdf',
-      pageCount: 26,
-      sizeLabel: '3.4 MB',
-      createdAt: '2026-12-19',
-      currentPage: 5,
-      bookmarks: [5],
-    ),
   ];
 
   final List<PdfTabItem> _openTabs = [];
@@ -226,23 +288,23 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   final List<WorkspaceBubble> _bubbles = [
     WorkspaceBubble(
       id: 'b1',
-      docTitle: 'FCOM 210824',
-      page: 881,
-      text: 'QNH amber boxes inside 180 NM',
-      linkTarget: 'p.881',
+      docTitle: 'LVO',
+      page: 5,
+      text: 'CAT II DH 100-199 ft; verify RVR minimums.',
+      linkTarget: 'p.5',
       position: const Offset(36, 42),
       color: const Color(0xFFFFF1A8),
     ),
   ];
 
   final List<AnnotationNote> _annotations = [
-    AnnotationNote(id: 'a1', page: 881, tool: 'Highlight', summary: 'CPC pressurization note'),
+    AnnotationNote(id: 'a1', page: 5, tool: 'Highlight', summary: 'CAT II RVR table'),
   ];
 
   @override
   void initState() {
     super.initState();
-    _openTabs.addAll(_docs.take(2));
+    _openTabs.addAll(_docs);
   }
 
   @override
@@ -261,9 +323,7 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     setState(() => _scrubberVisible = true);
     _scrubberTimer?.cancel();
     _scrubberTimer = Timer(const Duration(seconds: 3), () {
-      if (!_draggingScrubber && mounted) {
-        setState(() => _scrubberVisible = false);
-      }
+      if (!_draggingScrubber && mounted) setState(() => _scrubberVisible = false);
     });
   }
 
@@ -288,6 +348,56 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
       tab.history = copy;
       tab.currentPage = prev;
     });
+  }
+
+  Future<void> _openSelectFileSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => LiquidGlassSurface(
+        enabled: _glassEnabled,
+        tint: _theme.chromeBg,
+        borderColor: _theme.borderColor,
+        isDark: _theme.isDark,
+        radius: 24,
+        padding: const EdgeInsets.all(16),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Select File', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.folder_open),
+                title: const Text('Files (Cihazdan PDF Seç)'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickFiles();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.folder_copy_outlined),
+                title: const Text('My Files'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _section = AppSection.myFiles);
+                },
+              ),
+              for (final doc in _docs.take(3))
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
+                  title: Text(doc.title),
+                  subtitle: Text('${doc.pageCount} pages'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openDocInReader(doc);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickFiles() async {
@@ -354,6 +464,70 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     });
   }
 
+  Future<void> _openCustomizeHomeSheet() async {
+    final draft = List<HomeBlockId>.from(_homeOrder);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Customize Home'),
+          content: SizedBox(
+            width: 340,
+            height: 280,
+            child: ReorderableListView(
+              children: [
+                for (final id in draft)
+                  ListTile(
+                    key: ValueKey(id),
+                    leading: const Icon(Icons.drag_indicator),
+                    title: Text(_homeBlockTitle(id)),
+                  ),
+              ],
+              onReorder: (oldIndex, newIndex) {
+                setLocal(() {
+                  if (newIndex > oldIndex) newIndex -= 1;
+                  final item = draft.removeAt(oldIndex);
+                  draft.insert(newIndex, item);
+                });
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                setLocal(() {
+                  draft
+                    ..clear()
+                    ..addAll([
+                      HomeBlockId.openFile,
+                      HomeBlockId.tools,
+                      HomeBlockId.recents,
+                      HomeBlockId.favorites,
+                    ]);
+                });
+              },
+              child: const Text('Reset'),
+            ),
+            FilledButton(
+              onPressed: () {
+                setState(() => _homeOrder = draft);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _homeBlockTitle(HomeBlockId id) => switch (id) {
+        HomeBlockId.openFile => 'Open File',
+        HomeBlockId.tools => 'Tools',
+        HomeBlockId.recents => 'Recents',
+        HomeBlockId.favorites => 'Favorites',
+      };
+
   Future<void> _showGoToPageDialog() async {
     final tab = _activeTab;
     if (tab == null) return;
@@ -394,75 +568,16 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Oluştur')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Oluştur'),
+          ),
         ],
       ),
     );
     if (name != null && name.isNotEmpty && !_folders.contains(name)) {
       setState(() => _folders.add(name));
     }
-  }
-
-  Future<void> _showFileSheet(PdfTabItem doc) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(doc.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Text('Klasör: ${doc.folder} • Boyut: ${doc.sizeLabel} • Oluşturuldu: ${doc.createdAt}'),
-              const Divider(height: 20),
-              ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Kopyala'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    _docs.add(
-                      PdfTabItem(
-                        id: '${DateTime.now().microsecondsSinceEpoch}',
-                        title: '${doc.title} (Kopya)',
-                        folder: doc.folder,
-                        path: doc.path,
-                        pageCount: doc.pageCount,
-                        sizeLabel: doc.sizeLabel,
-                        createdAt: doc.createdAt,
-                      ),
-                    );
-                  });
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.drive_file_move_outlined),
-                title: const Text('Taşı'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  final idx = _folders.indexOf(doc.folder);
-                  final nextFolder = _folders[(idx + 1) % _folders.length];
-                  setState(() => doc.folder = nextFolder);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text('Sil', style: TextStyle(color: Colors.red)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    _docs.removeWhere((d) => d.id == doc.id);
-                    _openTabs.removeWhere((t) => t.id == doc.id);
-                  });
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _editBubbleDialog(WorkspaceBubble bubble) async {
@@ -477,7 +592,7 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
           children: [
             TextField(controller: textCtrl, decoration: const InputDecoration(labelText: 'Not / Alıntı')),
             const SizedBox(height: 8),
-            TextField(controller: linkCtrl, decoration: const InputDecoration(labelText: 'Köprü (ör. p.881)')),
+            TextField(controller: linkCtrl, decoration: const InputDecoration(labelText: 'Köprü (ör. p.5)')),
           ],
         ),
         actions: [
@@ -516,10 +631,18 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                 child: Row(
                   children: [
                     if (_section != AppSection.reader && _sidebarOpen && !_immersiveMode)
-                      _buildAppSidebar(spec),
+                      _buildSidebar(spec),
                     if (_section == AppSection.reader && _verticalTabs && !_immersiveMode)
                       _buildVerticalTabs(spec),
-                    Expanded(child: _buildBody(spec)),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: KeyedSubtree(
+                          key: ValueKey(_section),
+                          child: _buildBody(spec),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -533,27 +656,17 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     );
   }
 
-  Widget _wrapGlass(ThemeSpec spec, Widget child) {
-    if (!spec.glass) return child;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: child,
-      ),
-    );
-  }
-
   Widget _buildTopBar(ThemeSpec spec) {
     final isReader = _section == AppSection.reader;
-    return _wrapGlass(
-      spec,
-      Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: spec.chromeBg,
-          border: Border(bottom: BorderSide(color: spec.borderColor)),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      child: LiquidGlassSurface(
+        enabled: spec.glass,
+        tint: spec.chromeBg,
+        borderColor: spec.borderColor,
+        isDark: spec.isDark,
+        radius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           children: [
             if (isReader)
@@ -568,7 +681,7 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                 onPressed: () => setState(() => _sidebarOpen = !_sidebarOpen),
               ),
               const Text('mpdf', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               _navChip('Home', AppSection.home),
               _navChip('Tools', AppSection.tools),
               _navChip('My Files', AppSection.myFiles),
@@ -593,27 +706,32 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                   _triggerScrubber();
                 },
               ),
-              _ToggleIconButton(
+              _ToggleIcon(
                 active: _annotateOpen,
                 icon: Icons.edit_note,
                 tooltip: 'Annotate',
                 onTap: () => setState(() => _annotateOpen = !_annotateOpen),
               ),
-              const SizedBox(width: 6),
-              _ToggleIconButton(
+              const SizedBox(width: 4),
+              _ToggleIcon(
                 active: _inspectorOpen,
                 icon: Icons.menu_book_outlined,
                 tooltip: 'Index',
                 onTap: () => setState(() => _inspectorOpen = !_inspectorOpen),
               ),
-              const SizedBox(width: 6),
-              _WorkspaceToggleButton(
+              const SizedBox(width: 4),
+              _WorkspaceButton(
                 active: _workspaceOpen,
                 onTap: () => setState(() => _workspaceOpen = !_workspaceOpen),
               ),
             ] else ...[
+              if (_section == AppSection.home)
+                TextButton.icon(
+                  onPressed: _openCustomizeHomeSheet,
+                  icon: const Icon(Icons.tune, size: 17),
+                  label: const Text('Customize'),
+                ),
               IconButton(
-                tooltip: 'Görünüm',
                 icon: Icon(_fileViewMode == FileViewMode.grid ? Icons.view_list : Icons.grid_view),
                 onPressed: () => setState(() {
                   _fileViewMode = _fileViewMode == FileViewMode.grid
@@ -644,74 +762,76 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     );
   }
 
-  Widget _buildAppSidebar(ThemeSpec spec) {
-    return Container(
-      width: 210,
-      decoration: BoxDecoration(
-        color: spec.chromeBg,
-        border: Border(right: BorderSide(color: spec.borderColor)),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.all(8),
-        children: [
-          for (final entry in const [
-            (AppSection.home, 'Home', Icons.home_outlined),
-            (AppSection.tools, 'Tools', Icons.build_outlined),
-            (AppSection.myFiles, 'My Files', Icons.folder_outlined),
-            (AppSection.settings, 'Settings', Icons.settings_outlined),
-          ])
-            ListTile(
-              selected: _section == entry.$1,
-              leading: Icon(entry.$3),
-              title: Text(entry.$2),
-              onTap: () => setState(() => _section = entry.$1),
-            ),
-        ],
+  Widget _buildSidebar(ThemeSpec spec) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 0, 10),
+      child: SizedBox(
+        width: 210,
+        child: LiquidGlassSurface(
+          enabled: spec.glass,
+          tint: spec.chromeBg,
+          borderColor: spec.borderColor,
+          isDark: spec.isDark,
+          radius: 18,
+          child: ListView(
+            padding: const EdgeInsets.all(8),
+            children: [
+              for (final e in const [
+                (AppSection.home, 'Home', Icons.home_outlined),
+                (AppSection.tools, 'Tools', Icons.build_outlined),
+                (AppSection.myFiles, 'My Files', Icons.folder_outlined),
+                (AppSection.settings, 'Settings', Icons.settings_outlined),
+              ])
+                ListTile(
+                  selected: _section == e.$1,
+                  leading: Icon(e.$3),
+                  title: Text(e.$2),
+                  onTap: () => setState(() => _section = e.$1),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildVerticalTabs(ThemeSpec spec) {
-    return Container(
-      width: 170,
-      decoration: BoxDecoration(
-        color: spec.chromeBg,
-        border: Border(right: BorderSide(color: spec.borderColor)),
-      ),
-      child: ListView.builder(
-        itemCount: _openTabs.length,
-        itemBuilder: (context, i) {
-          final active = i == _activeTabIndex;
-          return ListTile(
-            dense: true,
-            selected: active,
-            leading: const Icon(Icons.picture_as_pdf, size: 18, color: Color(0xFFD93829)),
-            title: Text(_openTabs[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(
-              icon: const Icon(Icons.close, size: 15),
-              onPressed: () => _closeTab(i),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 0, 10),
+      child: SizedBox(
+        width: 176,
+        child: LiquidGlassSurface(
+          enabled: spec.glass,
+          tint: spec.chromeBg,
+          borderColor: spec.borderColor,
+          isDark: spec.isDark,
+          radius: 16,
+          child: ListView.builder(
+            itemCount: _openTabs.length,
+            itemBuilder: (ctx, i) => ListTile(
+              dense: true,
+              selected: i == _activeTabIndex,
+              leading: const Icon(Icons.picture_as_pdf, size: 18, color: Color(0xFFD93829)),
+              title: Text(_openTabs[i].title, overflow: TextOverflow.ellipsis),
+              trailing: InkWell(
+                onTap: () => _closeTab(i),
+                child: const Icon(Icons.close, size: 15),
+              ),
+              onTap: () => setState(() => _activeTabIndex = i),
             ),
-            onTap: () => setState(() => _activeTabIndex = i),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildBody(ThemeSpec spec) {
-    switch (_section) {
-      case AppSection.home:
-        return _buildHome(spec);
-      case AppSection.tools:
-        return _buildTools(spec);
-      case AppSection.myFiles:
-        return _buildMyFiles(spec);
-      case AppSection.settings:
-        return _buildSettings(spec);
-      case AppSection.reader:
-        return _buildReaderStack(spec);
-    }
-  }
+  Widget _buildBody(ThemeSpec spec) => switch (_section) {
+        AppSection.home => _buildHome(spec),
+        AppSection.tools => _buildTools(spec),
+        AppSection.myFiles => _buildMyFiles(spec),
+        AppSection.settings => _buildSettings(spec),
+        AppSection.reader => _buildReaderStack(spec),
+      };
 
   Widget _buildHome(ThemeSpec spec) {
     return ListView(
@@ -720,92 +840,156 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
         const Text('Home', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         if (!_hintDismissed)
-          Container(
-            margin: const EdgeInsets.only(bottom: 18),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1D6FEB).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF1D6FEB)),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Cihazınızdaki PDF belgelerini açın, sekmeler arasında gezin ve Workspace tuvaline alıntı toplayın.',
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _hintDismissed = true),
-                ),
-              ],
-            ),
-          ),
-        const Text('Tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        _buildToolsWrap(spec),
-        const SizedBox(height: 22),
-        const Text('Recents', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        if (_fileViewMode == FileViewMode.grid)
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final doc in _docs)
-                InkWell(
-                  onTap: () => _openDocInReader(doc),
-                  onLongPress: () => _showFileSheet(doc),
-                  child: Container(
-                    width: 148,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: spec.pageBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: spec.borderColor),
-                    ),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.picture_as_pdf, size: 32, color: Color(0xFFD93829)),
-                        const SizedBox(height: 8),
-                        Text(doc.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: LiquidGlassSurface(
+              enabled: spec.glass,
+              tint: spec.pageBg,
+              borderColor: spec.borderColor,
+              isDark: spec.isDark,
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  const Icon(Icons.auto_awesome, color: Color(0xFF1D6FEB)),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Cihazınızdaki PDF belgelerini açın, sekmeler arasında gezin ve Workspace tuvaline alıntı toplayın.',
                     ),
                   ),
-                ),
-            ],
-          )
-        else
-          for (final doc in _docs)
-            Card(
-              color: spec.pageBg,
-              child: ListTile(
-                leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
-                title: Text(doc.title),
-                subtitle: Text('${doc.pageCount} sayfa • ${doc.sizeLabel}'),
-                onTap: () => _openDocInReader(doc),
-                onLongPress: () => _showFileSheet(doc),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _hintDismissed = true),
+                  ),
+                ],
               ),
             ),
+          ),
+        for (final block in _homeOrder) ...[
+          _buildHomeBlock(block, spec),
+          const SizedBox(height: 18),
+        ],
       ],
     );
   }
 
-  Widget _buildTools(ThemeSpec spec) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
+  Widget _buildHomeBlock(HomeBlockId block, ThemeSpec spec) {
+    switch (block) {
+      case HomeBlockId.openFile:
+        return LiquidGlassSurface(
+          enabled: spec.glass,
+          tint: spec.pageBg,
+          borderColor: spec.borderColor,
+          isDark: spec.isDark,
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              const Icon(Icons.picture_as_pdf_outlined, size: 34, color: Color(0xFF1D6FEB)),
+              const SizedBox(width: 14),
+              const Expanded(child: Text('Get started with your document')),
+              FilledButton(onPressed: _openSelectFileSheet, child: const Text('Open Files')),
+            ],
+          ),
+        );
+      case HomeBlockId.tools:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            _buildToolsWrap(spec),
+          ],
+        );
+      case HomeBlockId.recents:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Recents', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            _buildDocsCollection(_docs, spec),
+          ],
+        );
+      case HomeBlockId.favorites:
+        final favs = _docs.where((d) => d.favorite).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Favorites', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            if (favs.isEmpty)
+              Text('No favorite files', style: TextStyle(color: spec.textSecondary))
+            else
+              _buildDocsCollection(favs, spec),
+          ],
+        );
+    }
+  }
+
+  Widget _buildDocsCollection(List<PdfTabItem> items, ThemeSpec spec) {
+    if (_fileViewMode == FileViewMode.list) {
+      return Column(
+        children: [
+          for (final doc in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: LiquidGlassSurface(
+                enabled: spec.glass,
+                tint: spec.pageBg,
+                borderColor: spec.borderColor,
+                isDark: spec.isDark,
+                radius: 14,
+                child: ListTile(
+                  leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
+                  title: Text(doc.title),
+                  subtitle: Text('${doc.pageCount} pages • ${doc.sizeLabel}'),
+                  onTap: () => _openDocInReader(doc),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
       children: [
-        const Text('Tools', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 14),
-        _buildToolsWrap(spec),
+        for (final doc in items)
+          InkWell(
+            onTap: () => _openDocInReader(doc),
+            child: SizedBox(
+              width: 146,
+              child: LiquidGlassSurface(
+                enabled: spec.glass,
+                tint: spec.pageBg,
+                borderColor: spec.borderColor,
+                isDark: spec.isDark,
+                radius: 14,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    const Icon(Icons.picture_as_pdf, size: 32, color: Color(0xFFD93829)),
+                    const SizedBox(height: 8),
+                    Text(doc.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
+
+  Widget _buildTools(ThemeSpec spec) => ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text('Tools', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          _buildToolsWrap(spec),
+        ],
+      );
 
   Widget _buildToolsWrap(ThemeSpec spec) {
-    final items = const [
+    const tools = [
       ('Annotate', Icons.edit_note),
       ('Convert to PDF', Icons.transform),
       ('Fill & Sign', Icons.draw),
@@ -816,30 +1000,32 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
       spacing: 10,
       runSpacing: 10,
       children: [
-        for (final item in items)
+        for (final t in tools)
           InkWell(
             onTap: () {
               if (_docs.isEmpty) return;
               _openDocInReader(_docs.first);
               setState(() {
-                _annotateOpen = item.$1 == 'Annotate';
-                if (item.$1 == 'Workspace') _workspaceOpen = true;
+                _annotateOpen = t.$1 == 'Annotate';
+                if (t.$1 == 'Workspace') _workspaceOpen = true;
               });
             },
-            child: Container(
+            child: SizedBox(
               width: 158,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: spec.pageBg,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: spec.borderColor),
-              ),
-              child: Column(
-                children: [
-                  Icon(item.$2, color: const Color(0xFF1D6FEB)),
-                  const SizedBox(height: 8),
-                  Text(item.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
-                ],
+              child: LiquidGlassSurface(
+                enabled: spec.glass,
+                tint: spec.pageBg,
+                borderColor: spec.borderColor,
+                isDark: spec.isDark,
+                radius: 16,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Icon(t.$2, color: const Color(0xFF1D6FEB)),
+                    const SizedBox(height: 8),
+                    Text(t.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ],
+                ),
               ),
             ),
           ),
@@ -848,7 +1034,8 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   }
 
   Widget _buildMyFiles(ThemeSpec spec) {
-    final filtered = _docs.where((d) => _activeFolder == 'Root' || d.folder == _activeFolder).toList();
+    final filtered =
+        _docs.where((d) => _activeFolder == 'Root' || d.folder == _activeFolder).toList();
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -863,7 +1050,7 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
             ),
             const SizedBox(width: 8),
             FilledButton.icon(
-              onPressed: _pickFiles,
+              onPressed: _openSelectFileSheet,
               icon: const Icon(Icons.upload_file),
               label: const Text('PDF Ekle'),
             ),
@@ -883,14 +1070,20 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
         ),
         const SizedBox(height: 14),
         for (final doc in filtered)
-          Card(
-            color: spec.pageBg,
-            child: ListTile(
-              leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
-              title: Text(doc.title),
-              subtitle: Text('${doc.folder} • ${doc.pageCount} sayfa • ${doc.sizeLabel}'),
-              onTap: () => _openDocInReader(doc),
-              onLongPress: () => _showFileSheet(doc),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: LiquidGlassSurface(
+              enabled: spec.glass,
+              tint: spec.pageBg,
+              borderColor: spec.borderColor,
+              isDark: spec.isDark,
+              radius: 14,
+              child: ListTile(
+                leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
+                title: Text(doc.title),
+                subtitle: Text('${doc.folder} • ${doc.pageCount} pages • ${doc.sizeLabel}'),
+                onTap: () => _openDocInReader(doc),
+              ),
             ),
           ),
       ],
@@ -903,34 +1096,35 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
       children: [
         const Text('Settings', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
         const SizedBox(height: 16),
-        Card(
-          color: spec.pageBg,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Temel Tema', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 10),
-                SegmentedButton<BaseThemeMode>(
-                  segments: const [
-                    ButtonSegment(value: BaseThemeMode.lightMat, label: Text('Light-Mat')),
-                    ButtonSegment(value: BaseThemeMode.darkOled, label: Text('Dark-OLED')),
-                    ButtonSegment(value: BaseThemeMode.sepia, label: Text('Sepia')),
-                  ],
-                  selected: {_baseTheme},
-                  onSelectionChanged: (s) => setState(() => _baseTheme = s.first),
-                ),
-                const Divider(height: 24),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Glass Efekti'),
-                  subtitle: const Text('Seçili temel tema üzerinde buzlu cam yüzeyleri açar'),
-                  value: _glassEnabled,
-                  onChanged: (v) => setState(() => _glassEnabled = v),
-                ),
-              ],
-            ),
+        LiquidGlassSurface(
+          enabled: spec.glass,
+          tint: spec.pageBg,
+          borderColor: spec.borderColor,
+          isDark: spec.isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Temel Tema', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              SegmentedButton<BaseThemeMode>(
+                segments: const [
+                  ButtonSegment(value: BaseThemeMode.lightMat, label: Text('Light-Mat')),
+                  ButtonSegment(value: BaseThemeMode.darkOled, label: Text('Dark-OLED')),
+                  ButtonSegment(value: BaseThemeMode.sepia, label: Text('Sepia')),
+                ],
+                selected: {_baseTheme},
+                onSelectionChanged: (s) => setState(() => _baseTheme = s.first),
+              ),
+              const Divider(height: 24),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Liquid Glass Efekti'),
+                subtitle: const Text('Tüm temel temalarda buzlu cam ve kenar yansıması'),
+                value: _glassEnabled,
+                onChanged: (v) => setState(() => _glassEnabled = v),
+              ),
+            ],
           ),
         ),
       ],
@@ -942,9 +1136,9 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     if (tab == null) {
       return Center(
         child: FilledButton.icon(
-          onPressed: _pickFiles,
+          onPressed: _openSelectFileSheet,
           icon: const Icon(Icons.folder_open),
-          label: const Text('PDF Seç'),
+          label: const Text('Open Files'),
         ),
       );
     }
@@ -960,9 +1154,9 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                   Expanded(child: _buildPdfReader(tab, spec)),
                   if (_workspaceOpen) ...[
                     GestureDetector(
-                      onHorizontalDragUpdate: (d) {
-                        setState(() => _workspaceWidth = (_workspaceWidth - d.delta.dx).clamp(220, 620));
-                      },
+                      onHorizontalDragUpdate: (d) => setState(
+                        () => _workspaceWidth = (_workspaceWidth - d.delta.dx).clamp(220, 620),
+                      ),
                       child: Container(width: 6, color: spec.borderColor),
                     ),
                     SizedBox(width: _workspaceWidth, child: _buildWorkspace(tab, spec)),
@@ -971,9 +1165,9 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
               ),
               if (_inspectorOpen)
                 Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
+                  right: 10,
+                  top: 10,
+                  bottom: 10,
                   width: 300,
                   child: _buildInspectorOverlay(tab, spec),
                 ),
@@ -986,47 +1180,36 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
 
   Widget _buildHorizontalTabs(ThemeSpec spec) {
     return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: spec.chromeBg,
-        border: Border(bottom: BorderSide(color: spec.borderColor)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _openTabs.length,
-              itemBuilder: (context, i) {
-                final active = i == _activeTabIndex;
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                  padding: const EdgeInsets.only(left: 12, right: 4),
-                  decoration: BoxDecoration(
-                    color: active ? spec.pageBg : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: active ? spec.borderColor : Colors.transparent),
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        itemCount: _openTabs.length,
+        itemBuilder: (ctx, i) {
+          final active = i == _activeTabIndex;
+          return Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: LiquidGlassSurface(
+              enabled: spec.glass && active,
+              tint: active ? spec.pageBg : spec.chromeBg,
+              borderColor: spec.borderColor,
+              isDark: spec.isDark,
+              radius: 12,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    onTap: () => setState(() => _activeTabIndex = i),
+                    child: Text(_openTabs[i].title, style: const TextStyle(fontSize: 13)),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkWell(
-                        onTap: () => setState(() => _activeTabIndex = i),
-                        child: Text(_openTabs[i].title, style: const TextStyle(fontSize: 13)),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: () => _closeTab(i),
-                        child: const Icon(Icons.close, size: 15),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                  const SizedBox(width: 6),
+                  InkWell(onTap: () => _closeTab(i), child: const Icon(Icons.close, size: 15)),
+                ],
+              ),
             ),
-          ),
-          IconButton(icon: const Icon(Icons.add, size: 20), onPressed: _pickFiles),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1037,7 +1220,6 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _immersiveMode = !_immersiveMode),
-      onDoubleTap: () => _jumpToPage(tab.currentPage, pushHistory: false),
       onVerticalDragStart: (_) => _triggerScrubber(),
       onHorizontalDragStart: (_) => _triggerScrubber(),
       onVerticalDragUpdate: (d) {
@@ -1063,7 +1245,7 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                 padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
                   color: spec.pageBg,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: spec.borderColor),
                 ),
                 child: Column(
@@ -1074,82 +1256,46 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                     Text('Sayfa ${tab.currentPage} / ${tab.pageCount}'),
                     const SizedBox(height: 12),
                     Text(
-                      'Tek dokunuş odak modunu açar/kapatır; kaydırma ve zoom arayüzü gizlemez. '
-                      'Aktif araç: $_activeAnnotateTool.',
+                      'Tek dokunuş odak modunu açar; araç: $_activeAnnotateTool.',
                       style: TextStyle(color: spec.textSecondary),
                     ),
                     const Spacer(),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              if (tab.bookmarks.contains(tab.currentPage)) {
-                                tab.bookmarks.remove(tab.currentPage);
-                              } else {
-                                tab.bookmarks = [...tab.bookmarks, tab.currentPage];
-                              }
-                            });
-                          },
-                          icon: Icon(
-                            tab.bookmarks.contains(tab.currentPage)
-                                ? Icons.bookmark
-                                : Icons.bookmark_border,
-                          ),
-                          label: const Text('Bookmark'),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            final b = WorkspaceBubble(
-                              id: '${DateTime.now().microsecondsSinceEpoch}',
-                              docTitle: tab.title,
-                              page: tab.currentPage,
-                              text: '${tab.title} • p.${tab.currentPage}',
-                              linkTarget: 'p.${tab.currentPage}',
-                              position: Offset(28 + (_bubbles.length * 16) % 120, 36),
-                              color: const Color(0xFFDFF2FF),
-                            );
-                            setState(() {
-                              _workspaceOpen = true;
-                              _bubbles.add(b);
-                              _selectedBubbleId = b.id;
-                            });
-                          },
-                          icon: const Icon(Icons.post_add),
-                          label: const Text('Workspace\'e Alıntı'),
-                        ),
-                      ],
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        final b = WorkspaceBubble(
+                          id: '${DateTime.now().microsecondsSinceEpoch}',
+                          docTitle: tab.title,
+                          page: tab.currentPage,
+                          text: '${tab.title} • p.${tab.currentPage}',
+                          linkTarget: 'p.${tab.currentPage}',
+                          position: Offset(28 + (_bubbles.length * 16) % 120, 36),
+                          color: const Color(0xFFDFF2FF),
+                        );
+                        setState(() {
+                          _workspaceOpen = true;
+                          _bubbles.add(b);
+                          _selectedBubbleId = b.id;
+                        });
+                      },
+                      icon: const Icon(Icons.post_add),
+                      label: const Text('Workspace\'e Alıntı'),
                     ),
                   ],
                 ),
               ),
             ),
           ),
-
           if (_annotateOpen) _buildSnappableAnnotateBar(spec),
-
           AnimatedOpacity(
             opacity: _scrubberVisible ? 1 : 0,
             duration: const Duration(milliseconds: 220),
             child: IgnorePointer(
               ignoring: !_scrubberVisible,
               child: _readingAxis == ReadingAxis.vertical
-                  ? Positioned(
-                      right: 6,
-                      top: 32,
-                      bottom: 72,
-                      child: _buildVerticalScrubber(tab, progress),
-                    )
-                  : Positioned(
-                      left: 32,
-                      right: 140,
-                      bottom: 18,
-                      child: _buildHorizontalScrubber(tab, progress),
-                    ),
+                  ? Positioned(right: 6, top: 32, bottom: 72, child: _buildScrubber(tab, progress, true))
+                  : Positioned(left: 32, right: 140, bottom: 18, child: _buildScrubber(tab, progress, false)),
             ),
           ),
-
           if (tab.history.isNotEmpty && !_immersiveMode)
             Positioned(
               left: 16,
@@ -1160,7 +1306,6 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                 label: Text('Back to p. ${tab.history.last}'),
               ),
             ),
-
           if (!_immersiveMode)
             Positioned(
               right: 16,
@@ -1187,151 +1332,109 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   }
 
   Widget _buildSnappableAnnotateBar(ThemeSpec spec) {
-    final tools = const [
+    const tools = [
       ('Highlight', Icons.highlight),
       ('Underline', Icons.format_underlined),
       ('Text', Icons.text_fields),
       ('Pen', Icons.gesture),
       ('Eraser', Icons.auto_fix_normal),
     ];
-
     final isTop = _toolbarEdge == ToolbarSnapEdge.top;
-    final content = Flex(
-      direction: isTop ? Axis.horizontal : Axis.vertical,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final t in tools)
-          IconButton(
-            tooltip: t.$1,
-            icon: Icon(
-              t.$2,
-              color: _activeAnnotateTool == t.$1 ? const Color(0xFF1D6FEB) : null,
+    final bar = LiquidGlassSurface(
+      enabled: spec.glass,
+      tint: spec.chromeBg,
+      borderColor: spec.borderColor,
+      isDark: spec.isDark,
+      radius: 24,
+      padding: const EdgeInsets.all(6),
+      child: Flex(
+        direction: isTop ? Axis.horizontal : Axis.vertical,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final t in tools)
+            IconButton(
+              tooltip: t.$1,
+              icon: Icon(t.$2, color: _activeAnnotateTool == t.$1 ? const Color(0xFF1D6FEB) : null),
+              onPressed: () {
+                setState(() {
+                  _activeAnnotateTool = t.$1;
+                  _annotations.insert(
+                    0,
+                    AnnotationNote(
+                      id: '${DateTime.now().microsecondsSinceEpoch}',
+                      page: _activeTab?.currentPage ?? 1,
+                      tool: t.$1,
+                      summary: '${t.$1} işareti',
+                    ),
+                  );
+                });
+              },
             ),
-            onPressed: () {
+          GestureDetector(
+            onPanEnd: (d) {
+              final vx = d.velocity.pixelsPerSecond.dx;
+              final vy = d.velocity.pixelsPerSecond.dy;
               setState(() {
-                _activeAnnotateTool = t.$1;
-                _annotations.insert(
-                  0,
-                  AnnotationNote(
-                    id: '${DateTime.now().microsecondsSinceEpoch}',
-                    page: _activeTab?.currentPage ?? 1,
-                    tool: t.$1,
-                    summary: '${t.$1} işareti',
-                  ),
-                );
+                if (vy.abs() > vx.abs() && vy < -150) {
+                  _toolbarEdge = ToolbarSnapEdge.top;
+                } else if (vx < 0) {
+                  _toolbarEdge = ToolbarSnapEdge.left;
+                } else {
+                  _toolbarEdge = ToolbarSnapEdge.right;
+                }
               });
             },
+            child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.drag_handle, size: 20)),
           ),
-        GestureDetector(
-          onPanEnd: (details) {
-            final vx = details.velocity.pixelsPerSecond.dx;
-            final vy = details.velocity.pixelsPerSecond.dy;
-            setState(() {
-              if (vy.abs() > vx.abs() && vy < -150) {
-                _toolbarEdge = ToolbarSnapEdge.top;
-              } else if (vx < 0) {
-                _toolbarEdge = ToolbarSnapEdge.left;
-              } else {
-                _toolbarEdge = ToolbarSnapEdge.right;
-              }
-            });
-          },
-          child: const Padding(
-            padding: EdgeInsets.all(6),
-            child: Icon(Icons.drag_handle, size: 20),
-          ),
-        ),
-      ],
-    );
-
-    final bar = _wrapGlass(
-      spec,
-      Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: spec.chromeBg,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: spec.borderColor),
-        ),
-        child: content,
+        ],
       ),
     );
 
-    switch (_toolbarEdge) {
-      case ToolbarSnapEdge.right:
-        return Positioned(right: 14, top: 76, child: bar);
-      case ToolbarSnapEdge.left:
-        return Positioned(left: 14, top: 76, child: bar);
-      case ToolbarSnapEdge.top:
-        return Positioned(top: 14, left: 0, right: 0, child: Center(child: bar));
-    }
+    return switch (_toolbarEdge) {
+      ToolbarSnapEdge.right => Positioned(right: 14, top: 76, child: bar),
+      ToolbarSnapEdge.left => Positioned(left: 14, top: 76, child: bar),
+      ToolbarSnapEdge.top => Positioned(top: 14, left: 0, right: 0, child: Center(child: bar)),
+    };
   }
 
-  Widget _buildVerticalScrubber(PdfTabItem tab, double progress) {
+  Widget _buildScrubber(PdfTabItem tab, double progress, bool vertical) {
     return LayoutBuilder(
-      builder: (context, c) => GestureDetector(
-        onVerticalDragStart: (_) {
-          _draggingScrubber = true;
-          _triggerScrubber();
-        },
-        onVerticalDragUpdate: (d) {
-          final p = (d.localPosition.dy / math.max(1.0, c.maxHeight)).clamp(0.0, 1.0);
-          _jumpToPage((p * (tab.pageCount - 1)).round() + 1, pushHistory: false);
-        },
-        onVerticalDragEnd: (_) {
-          _draggingScrubber = false;
-          _triggerScrubber();
-        },
+      builder: (ctx, c) => GestureDetector(
+        onVerticalDragStart: vertical ? (_) => _draggingScrubber = true : null,
+        onHorizontalDragStart: !vertical ? (_) => _draggingScrubber = true : null,
+        onVerticalDragUpdate: vertical
+            ? (d) => _jumpToPage(
+                  ((d.localPosition.dy / math.max(1.0, c.maxHeight)).clamp(0.0, 1.0) *
+                          (tab.pageCount - 1))
+                      .round() +
+                      1,
+                  pushHistory: false,
+                )
+            : null,
+        onHorizontalDragUpdate: !vertical
+            ? (d) => _jumpToPage(
+                  ((d.localPosition.dx / math.max(1.0, c.maxWidth)).clamp(0.0, 1.0) *
+                          (tab.pageCount - 1))
+                      .round() +
+                      1,
+                  pushHistory: false,
+                )
+            : null,
+        onVerticalDragEnd: vertical ? (_) => _draggingScrubber = false : null,
+        onHorizontalDragEnd: !vertical ? (_) => _draggingScrubber = false : null,
         child: SizedBox(
-          width: 24,
+          width: vertical ? 24 : null,
+          height: vertical ? null : 24,
           child: Stack(
-            alignment: Alignment.center,
+            alignment: vertical ? Alignment.center : Alignment.centerLeft,
             children: [
-              Container(width: 4, color: Colors.black26),
+              Container(width: vertical ? 4 : null, height: vertical ? null : 4, color: Colors.black26),
               Positioned(
-                top: (c.maxHeight - 24) * progress,
+                top: vertical ? (c.maxHeight - 24) * progress : null,
+                left: vertical ? null : (c.maxWidth - 24) * progress,
                 child: Container(
-                  width: 18,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1D6FEB),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHorizontalScrubber(PdfTabItem tab, double progress) {
-    return LayoutBuilder(
-      builder: (context, c) => GestureDetector(
-        onHorizontalDragStart: (_) {
-          _draggingScrubber = true;
-          _triggerScrubber();
-        },
-        onHorizontalDragUpdate: (d) {
-          final p = (d.localPosition.dx / math.max(1.0, c.maxWidth)).clamp(0.0, 1.0);
-          _jumpToPage((p * (tab.pageCount - 1)).round() + 1, pushHistory: false);
-        },
-        onHorizontalDragEnd: (_) {
-          _draggingScrubber = false;
-          _triggerScrubber();
-        },
-        child: SizedBox(
-          height: 24,
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(height: 4, color: Colors.black26),
-              Positioned(
-                left: (c.maxWidth - 24) * progress,
-                child: Container(
-                  width: 24,
-                  height: 18,
+                  width: vertical ? 18 : 24,
+                  height: vertical ? 24 : 18,
                   decoration: BoxDecoration(
                     color: const Color(0xFF1D6FEB),
                     borderRadius: BorderRadius.circular(9),
@@ -1347,11 +1450,11 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
 
   Widget _buildWorkspace(PdfTabItem tab, ThemeSpec spec) {
     return Container(
-      color: spec.canvasBg.withValues(alpha: 0.65),
+      color: spec.canvasBg.withValues(alpha: 0.72),
       child: Column(
         children: [
           Container(
-            height: 42,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             color: spec.chromeBg,
             child: Row(
@@ -1359,7 +1462,6 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                 const Text('Workspace', style: TextStyle(fontWeight: FontWeight.w700)),
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Reset View',
                   icon: const Icon(Icons.center_focus_strong, size: 18),
                   onPressed: () => _workspaceTransform.value = Matrix4.identity(),
                 ),
@@ -1411,17 +1513,10 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
                                   children: [
                                     Text(
                                       '${b.docTitle} • ${b.linkTarget}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.black87,
-                                      ),
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.black87),
                                     ),
                                     const Spacer(),
-                                    InkWell(
-                                      onTap: () => _editBubbleDialog(b),
-                                      child: const Icon(Icons.edit, size: 15, color: Colors.black87),
-                                    ),
+                                    InkWell(onTap: () => _editBubbleDialog(b), child: const Icon(Icons.edit, size: 15, color: Colors.black87)),
                                     const SizedBox(width: 6),
                                     InkWell(
                                       onTap: () => setState(() => _bubbles.removeWhere((x) => x.id == b.id)),
@@ -1447,81 +1542,61 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   }
 
   Widget _buildInspectorOverlay(PdfTabItem tab, ThemeSpec spec) {
-    return _wrapGlass(
-      spec,
-      Material(
-        elevation: 10,
-        color: spec.chromeBg,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<InspectorTab>(
-                    segments: const [
-                      ButtonSegment(value: InspectorTab.outlines, label: Text('Outlines')),
-                      ButtonSegment(value: InspectorTab.bookmarks, label: Text('Marks')),
-                      ButtonSegment(value: InspectorTab.annotations, label: Text('Notes')),
-                    ],
-                    selected: {_inspectorTab},
-                    onSelectionChanged: (s) => setState(() => _inspectorTab = s.first),
-                  ),
+    return LiquidGlassSurface(
+      enabled: spec.glass,
+      tint: spec.chromeBg,
+      borderColor: spec.borderColor,
+      isDark: spec.isDark,
+      radius: 20,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<InspectorTab>(
+                  segments: const [
+                    ButtonSegment(value: InspectorTab.outlines, label: Text('Outlines')),
+                    ButtonSegment(value: InspectorTab.bookmarks, label: Text('Marks')),
+                    ButtonSegment(value: InspectorTab.annotations, label: Text('Notes')),
+                  ],
+                  selected: {_inspectorTab},
+                  onSelectionChanged: (s) => setState(() => _inspectorTab = s.first),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _inspectorOpen = false),
-                ),
-              ],
+              ),
+              IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _inspectorOpen = false)),
+            ],
+          ),
+          Expanded(
+            child: ListView(
+              children: switch (_inspectorTab) {
+                InspectorTab.outlines => [
+                    for (final item in const [
+                      ('1. General & Limitations', 1),
+                      ('2. Normal Procedures', 120),
+                      ('3. Abnormal & QRH', 540),
+                      ('4. Systems / QNH', 881),
+                    ])
+                      ListTile(title: Text(item.$1), trailing: Text('${item.$2}'), onTap: () => _jumpToPage(item.$2)),
+                  ],
+                InspectorTab.bookmarks => [
+                    for (final p in tab.bookmarks)
+                      ListTile(leading: const Icon(Icons.bookmark), title: Text('Sayfa $p'), onTap: () => _jumpToPage(p)),
+                  ],
+                InspectorTab.annotations => [
+                    for (final a in _annotations)
+                      ListTile(
+                        leading: const Icon(Icons.highlight),
+                        title: Text(a.summary),
+                        subtitle: Text('${a.tool} • p.${a.page}'),
+                        onTap: () => _jumpToPage(a.page),
+                      ),
+                  ],
+              },
             ),
-            Expanded(child: _buildInspectorList(tab)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-  }
-
-  Widget _buildInspectorList(PdfTabItem tab) {
-    switch (_inspectorTab) {
-      case InspectorTab.outlines:
-        return ListView(
-          children: [
-            for (final item in const [
-              ('1. General & Limitations', 1),
-              ('2. Normal Procedures', 120),
-              ('3. Abnormal & QRH', 540),
-              ('4. Systems / QNH', 881),
-            ])
-              ListTile(
-                title: Text(item.$1),
-                trailing: Text('${item.$2}'),
-                onTap: () => _jumpToPage(item.$2),
-              ),
-          ],
-        );
-      case InspectorTab.bookmarks:
-        return ListView(
-          children: [
-            for (final p in tab.bookmarks)
-              ListTile(
-                leading: const Icon(Icons.bookmark),
-                title: Text('Sayfa $p'),
-                onTap: () => _jumpToPage(p),
-              ),
-          ],
-        );
-      case InspectorTab.annotations:
-        return ListView(
-          children: [
-            for (final a in _annotations)
-              ListTile(
-                leading: const Icon(Icons.highlight),
-                title: Text(a.summary),
-                subtitle: Text('${a.tool} • p.${a.page}'),
-                onTap: () => _jumpToPage(a.page),
-              ),
-          ],
-        );
-    }
   }
 
   Widget _buildExpandingFab(ThemeSpec spec) {
@@ -1542,9 +1617,9 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
           const SizedBox(height: 8),
           FloatingActionButton.extended(
             heroTag: 'fab_files',
-            onPressed: _pickFiles,
+            onPressed: _openSelectFileSheet,
             icon: const Icon(Icons.folder_open),
-            label: const Text('PDF Seç'),
+            label: const Text('Select File'),
           ),
           const SizedBox(height: 10),
         ],
@@ -1557,48 +1632,24 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
   }
 }
 
-class _WorkspaceToggleButton extends StatelessWidget {
-  const _WorkspaceToggleButton({required this.active, required this.onTap});
-
+class _WorkspaceButton extends StatelessWidget {
+  const _WorkspaceButton({required this.active, required this.onTap});
   final bool active;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return active
-        ? FilledButton.icon(
-            onPressed: onTap,
-            icon: const Icon(Icons.dashboard_customize, size: 18),
-            label: const Text('Workspace'),
-          )
-        : OutlinedButton.icon(
-            onPressed: onTap,
-            icon: const Icon(Icons.dashboard_customize_outlined, size: 18),
-            label: const Text('Workspace'),
-          );
-  }
+  Widget build(BuildContext context) => active
+      ? FilledButton.icon(onPressed: onTap, icon: const Icon(Icons.dashboard_customize, size: 18), label: const Text('Workspace'))
+      : OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.dashboard_customize_outlined, size: 18), label: const Text('Workspace'));
 }
 
-class _ToggleIconButton extends StatelessWidget {
-  const _ToggleIconButton({
-    required this.active,
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
+class _ToggleIcon extends StatelessWidget {
+  const _ToggleIcon({required this.active, required this.icon, required this.tooltip, required this.onTap});
   final bool active;
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return IconButton.filledTonal(
-      tooltip: tooltip,
-      isSelected: active,
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-    );
-  }
+  Widget build(BuildContext context) => IconButton.filledTonal(tooltip: tooltip, isSelected: active, onPressed: onTap, icon: Icon(icon, size: 20));
 }

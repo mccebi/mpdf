@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 void main() {
   runApp(const MaterialApp(
@@ -9,6 +10,13 @@ void main() {
 
 enum PanelSide { left, right }
 enum SideTabModule { toc, search, links }
+
+class PdfDocItem {
+  final String name;
+  final String? path;
+
+  PdfDocItem({required this.name, this.path});
+}
 
 class WorkspaceLayoutState extends ChangeNotifier {
   bool _isVerticalTabs = false;
@@ -28,12 +36,12 @@ class WorkspaceLayoutState extends ChangeNotifier {
   double get leftPanelWidth => _leftPanelWidth;
   double get rightPanelWidth => _rightPanelWidth;
 
-  final List<String> openDocs = [
-    'A320_FCOM_Vol1.pdf',
-    'QRH_Abnormal_Procedures.pdf',
-    'OM-A_Rev24.pdf',
+  final List<PdfDocItem> openDocs = [
   ];
   int activeDocIndex = 0;
+
+  PdfDocItem? get activeDoc =>
+      openDocs.isEmpty ? null : openDocs[activeDocIndex.clamp(0, openDocs.length - 1)];
 
   void toggleVerticalTabs() {
     _isVerticalTabs = !_isVerticalTabs;
@@ -58,7 +66,28 @@ class WorkspaceLayoutState extends ChangeNotifier {
   }
 
   void selectDoc(int index) {
-    activeDocIndex = index;
+    if (index >= 0 && index < openDocs.length) {
+      activeDocIndex = index;
+      notifyListeners();
+    }
+  }
+
+  void addDoc(PdfDocItem doc) {
+    openDocs.add(doc);
+    activeDocIndex = openDocs.length - 1;
+    notifyListeners();
+  }
+
+  void closeDoc(int index) {
+    if (index < 0 || index >= openDocs.length) return;
+    openDocs.removeAt(index);
+    if (openDocs.isEmpty) {
+      activeDocIndex = 0;
+    } else if (activeDocIndex >= openDocs.length) {
+      activeDocIndex = openDocs.length - 1;
+    } else if (index < activeDocIndex) {
+      activeDocIndex--;
+    }
     notifyListeners();
   }
 
@@ -81,6 +110,24 @@ class ModularPdfWorkspace extends StatefulWidget {
 
 class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
   final WorkspaceLayoutState layout = WorkspaceLayoutState();
+
+  Future<void> _pickPdfFile() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+      if (result != null && result.files.isNotEmpty) {
+        final file = result.files.first;
+        layout.addDoc(PdfDocItem(name: file.name, path: file.path));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Dosya seçilemedi: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +192,13 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
               onPressed: layout.toggleVerticalTabs,
             ),
           ),
+          Tooltip(
+            message: 'PDF Dosyası Aç',
+            child: IconButton(
+              icon: const Icon(Icons.add, size: 22),
+              onPressed: _pickPdfFile,
+            ),
+          ),
           const VerticalDivider(width: 8, indent: 8, endIndent: 8),
           if (!layout.isVerticalTabs)
             Expanded(
@@ -153,10 +207,11 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
                 itemCount: layout.openDocs.length,
                 itemBuilder: (context, index) {
                   final isActive = index == layout.activeDocIndex;
+                  final doc = layout.openDocs[index];
                   return InkWell(
                     onTap: () => layout.selectDoc(index),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.only(left: 12, right: 6),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: isActive ? Colors.white : Colors.transparent,
@@ -167,12 +222,26 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
                           ),
                         ),
                       ),
-                      child: Text(
-                        layout.openDocs[index],
-                        style: TextStyle(
-                          fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-                          fontSize: 13,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            doc.name,
+                            style: TextStyle(
+                              fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => layout.closeDoc(index),
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(Icons.close, size: 15, color: Colors.black54),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -206,20 +275,29 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
       color: Colors.grey.shade100,
       child: Column(
         children: [
-          _buildPanelHeader('Açık Dokümanlar', showSwap: true),
+          _buildPanelHeader('Açık Dokümanlar', showSwap: true, showAdd: true),
           Expanded(
             child: ListView.builder(
               itemCount: layout.openDocs.length,
               itemBuilder: (context, index) {
                 final isActive = index == layout.activeDocIndex;
+                final doc = layout.openDocs[index];
                 return ListTile(
                   dense: true,
+                  contentPadding: const EdgeInsets.only(left: 10, right: 4),
                   selected: isActive,
                   leading: const Icon(Icons.picture_as_pdf, size: 18),
                   title: Text(
-                    layout.openDocs[index],
+                    doc.name,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 13),
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: 'Sekmeyi Kapat',
+                    onPressed: () => layout.closeDoc(index),
                   ),
                   onTap: () => layout.selectDoc(index),
                 );
@@ -257,7 +335,7 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
     );
   }
 
-  Widget _buildPanelHeader(String title, {bool showSwap = false}) {
+  Widget _buildPanelHeader(String title, {bool showSwap = false, bool showAdd = false}) {
     return Container(
       height: 36,
       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -265,15 +343,35 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          if (showSwap)
-            IconButton(
-              icon: const Icon(Icons.swap_horiz, size: 18),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              tooltip: 'Paneli Karşıya Taşı',
-              onPressed: layout.swapPanels,
+          Expanded(
+            child: Text(
+              title,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
             ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showAdd)
+                IconButton(
+                  icon: const Icon(Icons.add, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  tooltip: 'PDF Ekle',
+                  onPressed: _pickPdfFile,
+                ),
+              if (showAdd && showSwap) const SizedBox(width: 8),
+              if (showSwap)
+                IconButton(
+                  icon: const Icon(Icons.swap_horiz, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  tooltip: 'Paneli Karşıya Taşı',
+                  onPressed: layout.swapPanels,
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -290,13 +388,55 @@ class _ModularPdfWorkspaceState extends State<ModularPdfWorkspace> {
   }
 
   Widget _buildPdfCanvas() {
+    final doc = layout.activeDoc;
+    if (doc == null) {
+      return Container(
+        color: Colors.white,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.folder_open, size: 48, color: Colors.black38),
+              const SizedBox(height: 12),
+              const Text(
+                'Açık PDF yok',
+                style: TextStyle(fontSize: 16, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _pickPdfFile,
+                icon: const Icon(Icons.add),
+                label: const Text('Dosya Seç'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       color: Colors.white,
       child: Center(
-        child: Text(
-          'Aktif PDF:\n${layout.openDocs[layout.activeDocIndex]}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 15, color: Colors.black54),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.picture_as_pdf, size: 42, color: Colors.redAccent),
+              const SizedBox(height: 10),
+              Text(
+                doc.name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                doc.path ?? '(Örnek doküman)',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: Colors.black45),
+              ),
+            ],
+          ),
         ),
       ),
     );

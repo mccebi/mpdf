@@ -387,7 +387,11 @@ class _MpdfHomeShellState extends State<MpdfHomeShell> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Yeni Klasör'),
-        content: TextField(controller: ctrl, autofocus: true, hintText: 'Klasör adı'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Klasör adı'),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
           FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Oluştur')),

@@ -322,7 +322,7 @@ class _MpdfShellState extends State<MpdfShell> {
         children: [
           IconButton(
             tooltip: 'Kenar Çubuğu',
-            icon: const Icon(Icons.side_navigation_outlined),
+            icon: const Icon(Icons.menu_open),
             onPressed: () => setState(() => _sidebarOpen = !_sidebarOpen),
           ),
           const Text(

@@ -25,6 +25,12 @@ jobs:
       - name: Generate Android files
         run: flutter create --platforms=android .
 
+      - name: Patch Android compileSdk and Kotlin version
+        run: |
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle
+          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 35/g' android/app/build.gradle
+          sed -i 's/id "org.jetbrains.kotlin.android" version "[^"]*"/id "org.jetbrains.kotlin.android" version "1.9.24"/g' android/settings.gradle
+
       - name: Build APK
         run: flutter build apk --release
 

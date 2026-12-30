@@ -1,1216 +1,535 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-
-const String kAppVersion = '0.7.0';
-const int kAppBuild = 8;
-
-/// Yayın sürümünde false yapıldığında demo dosyalar tamamen gizlenir.
-const bool kIncludeDemoFiles = true;
-
-const List<String> kChangelog = [
-  'v0.7.0 (Build 8) — İnce üst bar + Arama, Grid/List görünüm geçişi, kalıcı kapanan Home ipucu, tam ekran pinch-zoom PDF, tıklanabilir Annotate çubuğu ve üst bara taşınabilme, Send to Workspace ikonu, sade Transparency ayarı.',
-];
 
 void main() {
   runApp(const MpdfApp());
 }
 
-enum AppSection { home, tools, myFiles, settings, reader }
+enum AppThemeMode { lightMat, darkOled, sepia }
 
-enum BaseThemeMode { lightMat, darkOled, sepia }
+enum NavSection { files, recents, tools, settings }
 
-enum InspectorTab { outlines, bookmarks, annotations }
+enum InspectorTab { outlines, marks, notes }
 
-enum ReadingAxis { vertical, horizontal }
+enum ToolbarDock { left, right, top }
 
-enum ToolbarSnapEdge { right, left, top }
-
-enum FileViewMode { grid, list }
-
-enum AnnotateTool { highlight, underline, text, draw }
+enum AnnotateTool { highlight, underline, text, draw, sendToWorkspace }
 
 class ThemeSpec {
+  final AppThemeMode mode;
+  final Brightness brightness;
+  final Color bg;
+  final Color surface;
+  final Color glassFill;
+  final Color glassBorder;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color accent;
+  final double glassOpacity;
+
   const ThemeSpec({
-    required this.base,
-    required this.transparencyEnabled,
-    required this.transparency,
+    required this.mode,
+    required this.brightness,
+    required this.bg,
+    required this.surface,
+    required this.glassFill,
+    required this.glassBorder,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.accent,
+    required this.glassOpacity,
   });
 
-  final BaseThemeMode base;
-  final bool transparencyEnabled;
-  final double transparency; // 0..100
-
-  bool get isDark => base == BaseThemeMode.darkOled;
-  double get tNorm => (transparency / 100.0).clamp(0.0, 1.0).toDouble();
-  double get blurSigma => transparencyEnabled ? (6.0 + tNorm * 18.0) : 0.0;
-  double get surfaceAlpha => transparencyEnabled
-      ? (0.94 - tNorm * 0.62).clamp(0.30, 0.96).toDouble()
-      : 1.0;
-
-  Color get canvasBg => switch (base) {
-        BaseThemeMode.lightMat => const Color(0xFFE7EDF6),
-        BaseThemeMode.darkOled => const Color(0xFF020408),
-        BaseThemeMode.sepia => const Color(0xFFE9DFCA),
-      };
-
-  Color get pageBg => switch (base) {
-        BaseThemeMode.lightMat => const Color(0xFFFFFFFF),
-        BaseThemeMode.darkOled => const Color(0xFF101319),
-        BaseThemeMode.sepia => const Color(0xFFFBF4E5),
-      };
-
-  Color get chromeTint => switch (base) {
-        BaseThemeMode.lightMat => const Color(0xFFF6F9FE),
-        BaseThemeMode.darkOled => const Color(0xFF121824),
-        BaseThemeMode.sepia => const Color(0xFFF5EBDA),
-      };
-
-  Color get borderColor => switch (base) {
-        BaseThemeMode.lightMat => const Color(0xFFD2DAE7),
-        BaseThemeMode.darkOled => const Color(0xFF283142),
-        BaseThemeMode.sepia => const Color(0xFFD2C3A7),
-      };
-
-  Color get accent => switch (base) {
-        BaseThemeMode.lightMat => const Color(0xFF1B6EF3),
-        BaseThemeMode.darkOled => const Color(0xFF4C8DFF),
-        BaseThemeMode.sepia => const Color(0xFF9C5B2B),
-      };
-
-  Color get textPrimary =>
-      isDark ? const Color(0xFFF1F4FA) : const Color(0xFF191D24);
-  Color get textSecondary =>
-      isDark ? const Color(0xFF9AA5B8) : const Color(0xFF5A6475);
-}
-
-class PdfTabItem {
-  PdfTabItem({
-    required this.id,
-    required this.title,
-    required this.folder,
-    required this.path,
-    required this.pageCount,
-    required this.sizeLabel,
-    required this.createdAt,
-    this.currentPage = 1,
-    this.history = const [],
-    this.bookmarks = const [],
-    this.favorite = false,
-  });
-
-  final String id;
-  String title;
-  String folder;
-  final String path;
-  int pageCount;
-  final String sizeLabel;
-  final String createdAt;
-  int currentPage;
-  List<int> history;
-  List<int> bookmarks;
-  bool favorite;
-}
-
-class WorkspaceBubble {
-  WorkspaceBubble({
-    required this.id,
-    required this.docId,
-    required this.docTitle,
-    required this.page,
-    required this.text,
-    required this.excerptPreview,
-    required this.position,
-    required this.color,
-  });
-
-  final String id;
-  final String docId;
-  final String docTitle;
-  int page;
-  String text;
-  final String excerptPreview;
-  Offset position;
-  Color color;
+  factory ThemeSpec.from(AppThemeMode mode, double opacity) {
+    switch (mode) {
+      case AppThemeMode.darkOled:
+        return ThemeSpec(
+          mode: mode,
+          brightness: Brightness.dark,
+          bg: const Color(0xFF000000),
+          surface: const Color(0xFF141416),
+          glassFill: const Color(0xFF1C1C1E).withOpacity(opacity),
+          glassBorder: Colors.white.withOpacity(0.10),
+          textPrimary: const Color(0xFFF5F5F7),
+          textSecondary: const Color(0xFF98989D),
+          accent: const Color(0xFF0A84FF),
+          glassOpacity: opacity,
+        );
+      case AppThemeMode.sepia:
+        return ThemeSpec(
+          mode: mode,
+          brightness: Brightness.light,
+          bg: const Color(0xFFF4ECD8),
+          surface: const Color(0xFFEBE1C8),
+          glassFill: const Color(0xFFF8F1E1).withOpacity(opacity),
+          glassBorder: const Color(0xFF8B7355).withOpacity(0.18),
+          textPrimary: const Color(0xFF3E3122),
+          textSecondary: const Color(0xFF7A664D),
+          accent: const Color(0xFF0066CC),
+          glassOpacity: opacity,
+        );
+      case AppThemeMode.lightMat:
+        return ThemeSpec(
+          mode: mode,
+          brightness: Brightness.light,
+          bg: const Color(0xFFF2F3F7),
+          surface: const Color(0xFFFFFFFF),
+          glassFill: Colors.white.withOpacity(opacity),
+          glassBorder: Colors.black.withOpacity(0.08),
+          textPrimary: const Color(0xFF1C1C1E),
+          textSecondary: const Color(0xFF6E6E73),
+          accent: const Color(0xFF007AFF),
+          glassOpacity: opacity,
+        );
+    }
+  }
 }
 
 class GlassSurface extends StatelessWidget {
-  const GlassSurface({
-    super.key,
-    required this.child,
-    required this.spec,
-    this.radius = 16,
-    this.padding,
-    this.elevated = true,
-  });
-
-  final Widget child;
   final ThemeSpec spec;
+  final Widget child;
   final double radius;
   final EdgeInsetsGeometry? padding;
   final bool elevated;
+  final Color? customColor;
+
+  const GlassSurface({
+    super.key,
+    required this.spec,
+    required this.child,
+    this.radius = 16,
+    this.padding,
+    this.elevated = false,
+    this.customColor,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final glass = spec.transparencyEnabled;
-    final box = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        color: glass ? spec.chromeTint.withValues(alpha: spec.surfaceAlpha) : spec.chromeTint,
-        border: Border.all(
-          color: glass
-              ? Colors.white.withValues(alpha: spec.isDark ? 0.18 : 0.55)
-              : spec.borderColor,
-          width: 1,
-        ),
-        boxShadow: elevated
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: spec.isDark ? 0.35 : 0.08),
-                  blurRadius: 16,
-                  offset: const Offset(0, 5),
-                ),
-              ]
-            : null,
-      ),
-      child: Material(type: MaterialType.transparency, child: child),
-    );
-
-    if (!glass) return ClipRRect(borderRadius: BorderRadius.circular(radius), child: box);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: spec.blurSigma, sigmaY: spec.blurSigma),
-        child: box,
-      ),
-    );
-  }
-}
-
-class _ColumnResizeHandle extends StatelessWidget {
-  const _ColumnResizeHandle({required this.spec, required this.onDragDelta});
-  final ThemeSpec spec;
-  final ValueChanged<double> onDragDelta;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (d) => onDragDelta(d.delta.dx),
-        child: SizedBox(
-          width: 14,
-          child: Center(
-            child: Container(
-              width: 4,
-              height: 44,
-              decoration: BoxDecoration(
-                color: spec.textSecondary.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: customColor ?? spec.glassFill,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: spec.glassBorder, width: 1),
+            boxShadow: elevated
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(
+                        spec.brightness == Brightness.dark ? 0.35 : 0.08,
+                      ),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
           ),
+          child: child,
         ),
       ),
     );
   }
 }
 
-class MpdfApp extends StatelessWidget {
+class PdfTabData {
+  final String id;
+  final String title;
+  final int totalPages;
+  int currentPage;
+  double zoom;
+  final List<String> excerpts;
+
+  PdfTabData({
+    required this.id,
+    required this.title,
+    required this.totalPages,
+    this.currentPage = 1,
+    this.zoom = 1.0,
+    List<String>? excerpts,
+  }) : excerpts = excerpts ?? [];
+}
+
+class MpdfApp extends StatefulWidget {
   const MpdfApp({super.key});
 
   @override
+  State<MpdfApp> createState() => _MpdfAppState();
+}
+
+class _MpdfAppState extends State<MpdfApp> {
+  AppThemeMode _themeMode = AppThemeMode.lightMat;
+  double _glassOpacity = 0.80;
+
+  @override
   Widget build(BuildContext context) {
+    final spec = ThemeSpec.from(_themeMode, _glassOpacity);
     return MaterialApp(
-      title: 'mpdf',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF1B6EF3)),
-      home: const MpdfShell(),
+      title: 'mpdf',
+      theme: ThemeData(
+        brightness: spec.brightness,
+        scaffoldBackgroundColor: spec.bg,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: spec.accent,
+          brightness: spec.brightness,
+        ),
+        useMaterial3: true,
+      ),
+      home: MpdfHomePage(
+        spec: spec,
+        onThemeChanged: (m) => setState(() => _themeMode = m),
+        onOpacityChanged: (o) => setState(() => _glassOpacity = o),
+      ),
     );
   }
 }
 
-class MpdfShell extends StatefulWidget {
-  const MpdfShell({super.key});
+class MpdfHomePage extends StatefulWidget {
+  final ThemeSpec spec;
+  final ValueChanged<AppThemeMode> onThemeChanged;
+  final ValueChanged<double> onOpacityChanged;
+
+  const MpdfHomePage({
+    super.key,
+    required this.spec,
+    required this.onThemeChanged,
+    required this.onOpacityChanged,
+  });
 
   @override
-  State<MpdfShell> createState() => _MpdfShellState();
+  State<MpdfHomePage> createState() => _MpdfHomePageState();
 }
 
-class _MpdfShellState extends State<MpdfShell> with SingleTickerProviderStateMixin {
-  AppSection _section = AppSection.home;
-  BaseThemeMode _baseTheme = BaseThemeMode.lightMat;
-  bool _transparencyEnabled = true;
-  double _transparency = 55.0;
-  FileViewMode _fileViewMode = FileViewMode.grid;
+class _MpdfHomePageState extends State<MpdfHomePage> {
+  bool _inReader = true;
+  NavSection _navSection = NavSection.files;
 
-  bool _hintDismissed = false;
-  bool _sidebarOpen = false;
-  bool _verticalTabs = false;
-  bool _immersiveMode = false;
-
-  // Arama
-  bool _searchOpen = false;
-  String _searchQuery = '';
-
-  // Sütun genişlikleri
-  double _leftColumnWidth = 196.0;
-  double _workspaceWidth = 340.0;
-  double _inspectorWidth = 320.0;
-
-  bool _workspaceOpen = false;
-  bool _inspectorOpen = false;
-  bool _annotateOpen = false;
-  AnnotateTool _activeTool = AnnotateTool.highlight;
-  InspectorTab _inspectorTab = InspectorTab.outlines;
-  ReadingAxis _readingAxis = ReadingAxis.vertical;
-  ToolbarSnapEdge _toolbarEdge = ToolbarSnapEdge.right;
-
-  // PDF pinch-zoom
-  final TransformationController _pdfTransform = TransformationController();
-  double _pdfScale = 1.0;
-
-  // Scrubber
-  bool _scrubberVisible = false;
-  bool _draggingScrubber = false;
-  Timer? _scrubberTimer;
-
-  // + balonu
-  bool _addPopoverOpen = false;
-  late final AnimationController _fabAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-  );
-
-  // Dosyalar & Workspace
-  final List<String> _folders = ['Inbox', 'My Files'];
-  String _activeFolder = 'Inbox';
-  final List<PdfTabItem> _docs = [];
-  final List<PdfTabItem> _openTabs = [];
+  final List<PdfTabData> _tabs = [
+    PdfTabData(
+      id: '1',
+      title: 'LVO_CAT2_CAT3_Tam_Birlesik_TR',
+      totalPages: 100,
+      currentPage: 11,
+      excerpts: ['Sayfa 11: Low Visibility Operations ön koşul özeti'],
+    ),
+    PdfTabData(id: '2', title: 'FCOM_Normal_Procedures', totalPages: 240, currentPage: 4),
+    PdfTabData(id: '3', title: 'Quick_Guide', totalPages: 18, currentPage: 1),
+  ];
   int _activeTabIndex = 0;
 
-  String? _selectedBubbleId;
-  final TransformationController _workspaceTransform = TransformationController();
-  final List<WorkspaceBubble> _bubbles = [];
-  final List<String> _annotationsLog = [];
+  // Reader panel & mode states
+  bool _inspectorOpen = true;
+  bool _splitViewWorkspace = false;
+  bool _autoHideEnabled = false;
+  bool _chromeHidden = false;
+  Timer? _autoHideTimer;
 
-  File get _hintFlagFile => File('${Directory.systemTemp.path}/mpdf_hint_dismissed.flag');
+  double _inspectorWidth = 260;
+  double _workspaceWidth = 280;
+  InspectorTab _inspectorTab = InspectorTab.outlines;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadHintState();
-    if (kIncludeDemoFiles) {
-      final d1 = PdfTabItem(
-        id: 'demo-1',
-        title: 'Sample Document',
-        folder: 'Inbox',
-        path: 'local://sample_1.pdf',
-        pageCount: 120,
-        sizeLabel: '2.4 MB',
-        createdAt: '2026-12-30',
-        currentPage: 12,
-        bookmarks: [12, 48],
-        favorite: true,
-      );
-      final d2 = PdfTabItem(
-        id: 'demo-2',
-        title: 'Quick Guide',
-        folder: 'My Files',
-        path: 'local://sample_2.pdf',
-        pageCount: 24,
-        sizeLabel: '1.1 MB',
-        createdAt: '2026-12-30',
-        currentPage: 3,
-        bookmarks: [3],
-      );
-      _docs.addAll([d1, d2]);
-      _openTabs.addAll([d1, d2]);
-      _bubbles.add(
-        WorkspaceBubble(
-          id: 'b1',
-          docId: d1.id,
-          docTitle: d1.title,
-          page: 12,
-          text: 'Örnek alıntı — kartın üzerine dokunarak ilgili sayfaya dönebilirsin.',
-          excerptPreview: 'Sayfa 12 kesiti',
-          position: const Offset(28, 32),
-          color: const Color(0xFFFFF1A8),
-        ),
-      );
-    }
-  }
+  ToolbarDock _toolbarDock = ToolbarDock.right;
+  AnnotateTool _activeTool = AnnotateTool.highlight;
 
-  Future<void> _loadHintState() async {
-    try {
-      if (await _hintFlagFile.exists() && mounted) {
-        setState(() => _hintDismissed = true);
-      }
-    } catch (_) {}
-  }
+  final TransformationController _zoomController = TransformationController();
+  final TextEditingController _searchController = TextEditingController();
 
-  Future<void> _dismissHintForever() async {
-    setState(() => _hintDismissed = true);
-    try {
-      await _hintFlagFile.writeAsString('1');
-    } catch (_) {}
+  PdfTabData? get _activeTab {
+    if (_tabs.isEmpty) return null;
+    if (_activeTabIndex >= _tabs.length) _activeTabIndex = _tabs.length - 1;
+    return _tabs[_activeTabIndex];
   }
 
   @override
   void dispose() {
-    _scrubberTimer?.cancel();
-    _fabAnim.dispose();
-    _pdfTransform.dispose();
-    _workspaceTransform.dispose();
+    _autoHideTimer?.cancel();
+    _zoomController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
-  ThemeSpec get _spec => ThemeSpec(
-        base: _baseTheme,
-        transparencyEnabled: _transparencyEnabled,
-        transparency: _transparency,
-      );
-
-  bool get _isWide => MediaQuery.of(context).size.width >= 720;
-
-  PdfTabItem? get _activeTab =>
-      _openTabs.isEmpty ? null : _openTabs[_activeTabIndex.clamp(0, _openTabs.length - 1)];
-
-  void _toggleAddPopover([bool? force]) {
-    final next = force ?? !_addPopoverOpen;
-    setState(() => _addPopoverOpen = next);
-    next ? _fabAnim.forward() : _fabAnim.reverse();
-  }
-
-  void _triggerScrubber() {
-    setState(() => _scrubberVisible = true);
-    _scrubberTimer?.cancel();
-    _scrubberTimer = Timer(const Duration(seconds: 3), () {
-      if (!_draggingScrubber && mounted) setState(() => _scrubberVisible = false);
+  void _resetAutoHideTimer() {
+    _autoHideTimer?.cancel();
+    if (!_autoHideEnabled || !_inReader) return;
+    if (_chromeHidden) {
+      setState(() => _chromeHidden = false);
+    }
+    _autoHideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _autoHideEnabled && _inReader) {
+        setState(() => _chromeHidden = true);
+      }
     });
   }
 
-  void _jumpToPage(int target, {bool pushHistory = true}) {
-    final tab = _activeTab;
-    if (tab == null) return;
-    final clamped = target.clamp(1, tab.pageCount);
-    if (clamped == tab.currentPage) return;
+  void _toggleAutoHide() {
     setState(() {
-      if (pushHistory) tab.history = [...tab.history, tab.currentPage];
-      tab.currentPage = clamped;
-      _pdfTransform.value = Matrix4.identity();
-      _pdfScale = 1.0;
+      _autoHideEnabled = !_autoHideEnabled;
+      _chromeHidden = false;
     });
-    _triggerScrubber();
-  }
-
-  void _navigateToBubbleSource(WorkspaceBubble bubble) {
-    final tabIdx = _openTabs.indexWhere((t) => t.id == bubble.docId);
-    if (tabIdx >= 0) {
-      final targetDoc = _openTabs[tabIdx];
-      setState(() {
-        if (targetDoc.currentPage != bubble.page) {
-          targetDoc.history = [...targetDoc.history, targetDoc.currentPage];
-        }
-        _activeTabIndex = tabIdx;
-        targetDoc.currentPage = bubble.page.clamp(1, targetDoc.pageCount);
-        _section = AppSection.reader;
-        _pdfTransform.value = Matrix4.identity();
-        _pdfScale = 1.0;
-      });
-      if (!_isWide && Navigator.of(context).canPop()) Navigator.of(context).pop();
-      _triggerScrubber();
-      return;
-    }
-
-    final docIdx = _docs.indexWhere((d) => d.id == bubble.docId);
-    if (docIdx >= 0) {
-      final doc = _docs[docIdx];
-      setState(() {
-        _openTabs.add(doc);
-        _activeTabIndex = _openTabs.length - 1;
-        doc.currentPage = bubble.page.clamp(1, doc.pageCount);
-        _section = AppSection.reader;
-      });
-      if (!_isWide && Navigator.of(context).canPop()) Navigator.of(context).pop();
-      _triggerScrubber();
+    if (_autoHideEnabled) {
+      _resetAutoHideTimer();
+    } else {
+      _autoHideTimer?.cancel();
     }
   }
 
-  void _sendCurrentPageToWorkspace(PdfTabItem tab) {
-    final b = WorkspaceBubble(
-      id: 'ex-${DateTime.now().microsecondsSinceEpoch}',
-      docId: tab.id,
-      docTitle: tab.title,
-      page: tab.currentPage,
-      text: '${tab.title} • p.${tab.currentPage} (${_activeTool.name})',
-      excerptPreview: 'Sayfa ${tab.currentPage} kesiti',
-      position: Offset(28.0 + (_bubbles.length * 20) % 140, 36.0 + (_bubbles.length * 22) % 140),
-      color: const Color(0xFFD8ECFF),
-    );
+  void _cycleToolbarDock() {
     setState(() {
-      _bubbles.add(b);
-      _selectedBubbleId = b.id;
-      if (_isWide) _workspaceOpen = true;
-    });
-    if (!_isWide) _showMobileWorkspaceSheet(tab);
-  }
-
-  Future<void> _pickFiles() async {
-    _toggleAddPopover(false);
-    try {
-      final res = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-        allowMultiple: true,
-      );
-      if (res == null || res.files.isEmpty) return;
-      setState(() {
-        for (final f in res.files) {
-          final clean = f.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
-          final item = PdfTabItem(
-            id: '${DateTime.now().microsecondsSinceEpoch}-${f.name}',
-            title: clean.isEmpty ? f.name : clean,
-            folder: _activeFolder,
-            path: f.path ?? f.name,
-            pageCount: 100,
-            sizeLabel: '${(f.size / (1024 * 1024)).clamp(0.1, 999.0).toStringAsFixed(1)} MB',
-            createdAt: '2026-12-30',
-          );
-          _docs.insert(0, item);
-          _openTabs.add(item);
-        }
-        _activeTabIndex = _openTabs.length - 1;
-        _section = AppSection.reader;
-        _immersiveMode = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Dosya seçici açılamadı.')),
-      );
-    }
-  }
-
-  void _openDoc(PdfTabItem doc) {
-    final idx = _openTabs.indexWhere((t) => t.id == doc.id);
-    setState(() {
-      if (idx >= 0) {
-        _activeTabIndex = idx;
+      if (_toolbarDock == ToolbarDock.right) {
+        _toolbarDock = ToolbarDock.top;
+      } else if (_toolbarDock == ToolbarDock.top) {
+        _toolbarDock = ToolbarDock.left;
       } else {
-        _openTabs.add(doc);
-        _activeTabIndex = _openTabs.length - 1;
-      }
-      _section = AppSection.reader;
-      _immersiveMode = false;
-      _addPopoverOpen = false;
-      _pdfTransform.value = Matrix4.identity();
-      _pdfScale = 1.0;
-    });
-    _fabAnim.reverse();
-  }
-
-  void _closeTab(int index) {
-    if (index < 0 || index >= _openTabs.length) return;
-    setState(() {
-      _openTabs.removeAt(index);
-      if (_openTabs.isEmpty) {
-        _activeTabIndex = 0;
-        _section = AppSection.home;
-      } else if (_activeTabIndex >= _openTabs.length) {
-        _activeTabIndex = _openTabs.length - 1;
+        _toolbarDock = ToolbarDock.right;
       }
     });
   }
 
-  Future<void> _showMobileWorkspaceSheet(PdfTabItem tab) async {
-    await showModalBottomSheet<void>(
+  void _openImportMenu() {
+    final spec = widget.spec;
+    showModalBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * 0.72,
-        child: _buildWorkspacePanel(tab, _spec, isSheet: true),
-      ),
-    );
-  }
-
-  Future<void> _showMobileInspectorSheet(PdfTabItem tab) async {
-    await showModalBottomSheet<void>(
-      context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * 0.65,
-        child: _buildInspectorPanel(tab, _spec, isSheet: true),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: GlassSurface(
+          spec: spec,
+          radius: 24,
+          elevated: true,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Import From',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: spec.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ImportCard(
+                      spec: spec,
+                      icon: Icons.photo_library_rounded,
+                      iconColor: const Color(0xFF34C759),
+                      label: 'Photos',
+                      onTap: () => Navigator.pop(ctx),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ImportCard(
+                      spec: spec,
+                      icon: Icons.folder_rounded,
+                      iconColor: const Color(0xFF0A84FF),
+                      label: 'Files',
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        setState(() {
+                          _tabs.add(
+                            PdfTabData(
+                              id: DateTime.now().millisecondsSinceEpoch.toString(),
+                              title: 'New_Document_${_tabs.length + 1}.pdf',
+                              totalPages: 12,
+                            ),
+                          );
+                          _activeTabIndex = _tabs.length - 1;
+                          _inReader = true;
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Create New',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: spec.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _CreateActionTile(
+                spec: spec,
+                icon: Icons.document_scanner_rounded,
+                title: 'Scan',
+                onTap: () => Navigator.pop(ctx),
+              ),
+              const SizedBox(height: 8),
+              _CreateActionTile(
+                spec: spec,
+                icon: Icons.note_add_rounded,
+                title: 'Create empty PDF',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _tabs.add(
+                      PdfTabData(
+                        id: DateTime.now().millisecondsSinceEpoch.toString(),
+                        title: 'Blank_PDF_${_tabs.length + 1}',
+                        totalPages: 1,
+                      ),
+                    );
+                    _activeTabIndex = _tabs.length - 1;
+                    _inReader = true;
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              _CreateActionTile(
+                spec: spec,
+                icon: Icons.create_new_folder_rounded,
+                title: 'Create new folder',
+                onTap: () => Navigator.pop(ctx),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final spec = _spec;
-    return Theme(
-      data: ThemeData(
-        useMaterial3: true,
-        brightness: spec.isDark ? Brightness.dark : Brightness.light,
-        colorSchemeSeed: spec.accent,
-      ),
-      child: Scaffold(
-        backgroundColor: spec.canvasBg,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Column(
-                children: [
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
-                    child: _immersiveMode ? const SizedBox.shrink() : _buildTopBar(spec),
-                  ),
-                  if (_searchOpen && !_immersiveMode) _buildSearchBar(spec),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        if (_isWide && _section != AppSection.reader && _sidebarOpen && !_immersiveMode)
-                          _buildSidebar(spec),
-                        if (_isWide && _section == AppSection.reader && _verticalTabs && !_immersiveMode) ...[
-                          SizedBox(width: _leftColumnWidth, child: _buildVerticalTabs(spec)),
-                          _ColumnResizeHandle(
-                            spec: spec,
-                            onDragDelta: (dx) => setState(
-                              () => _leftColumnWidth = (_leftColumnWidth + dx).clamp(140.0, 340.0).toDouble(),
-                            ),
-                          ),
-                        ],
-                        Expanded(child: _buildMainContent(spec)),
-                      ],
-                    ),
-                  ),
-                  if (!_isWide && _section != AppSection.reader && !_immersiveMode)
-                    _buildMobileBottomNav(spec),
-                ],
-              ),
-              if (_addPopoverOpen)
-                Positioned.fill(
-                  child: GestureDetector(
-                    onTap: () => _toggleAddPopover(false),
-                    behavior: HitTestBehavior.translucent,
-                    child: Container(color: Colors.black.withValues(alpha: 0.12)),
-                  ),
-                ),
-              if (_section != AppSection.reader && !_immersiveMode) ...[
-                Positioned(
-                  right: 18,
-                  bottom: _isWide ? 82 : 134,
-                  child: IgnorePointer(
-                    ignoring: !_addPopoverOpen,
-                    child: ScaleTransition(
-                      scale: CurvedAnimation(parent: _fabAnim, curve: Curves.easeOutBack),
-                      alignment: Alignment.bottomRight,
-                      child: FadeTransition(opacity: _fabAnim, child: _buildAddPopover(spec)),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 18,
-                  bottom: _isWide ? 18 : 72,
-                  child: _buildRotatingPlusFab(spec),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(ThemeSpec spec) {
-    final q = _searchQuery.trim().toLowerCase();
-    final matches = q.isEmpty
-        ? const <PdfTabItem>[]
-        : _docs.where((d) => d.title.toLowerCase().contains(q)).toList();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
-      child: GlassSurface(
-        spec: spec,
-        radius: 14,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Dosya veya sayfa ara...',
-                border: InputBorder.none,
-                isDense: true,
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() {
-                    _searchOpen = false;
-                    _searchQuery = '';
-                  }),
-                ),
-              ),
-              onChanged: (v) => setState(() => _searchQuery = v),
-            ),
-            if (matches.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 160),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: matches.length,
-                  itemBuilder: (ctx, i) {
-                    final doc = matches[i];
-                    return ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.picture_as_pdf, size: 18, color: Color(0xFFD93829)),
-                      title: Text(doc.title),
-                      subtitle: Text('p.${doc.currentPage} / ${doc.pageCount}'),
-                      onTap: () {
-                        setState(() => _searchOpen = false);
-                        _openDoc(doc);
-                      },
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopBar(ThemeSpec spec) {
-    final isReader = _section == AppSection.reader;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
-      child: GlassSurface(
-        spec: spec,
-        radius: 16,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: SizedBox(
-          height: 42,
-          child: Row(
-            children: [
-              if (isReader) ...[
-                IconButton(
-                  icon: const Icon(Icons.chevron_left, size: 22),
-                  onPressed: () => setState(() => _section = AppSection.home),
-                ),
-                if (_isWide)
-                  IconButton(
-                    icon: Icon(_verticalTabs ? Icons.view_day_outlined : Icons.view_sidebar_outlined, size: 20),
-                    onPressed: () => setState(() => _verticalTabs = !_verticalTabs),
-                  ),
-              ] else ...[
-                if (_isWide)
-                  IconButton(
-                    icon: const Icon(Icons.menu_open, size: 20),
-                    onPressed: () => setState(() => _sidebarOpen = !_sidebarOpen),
-                  ),
-                if (_isWide)
-                  for (final e in const [
-                    ('Home', AppSection.home),
-                    ('Tools', AppSection.tools),
-                    ('My Files', AppSection.myFiles),
-                    ('Settings', AppSection.settings),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(e.$1),
-                        selected: _section == e.$2,
-                        onSelected: (_) => setState(() => _section = e.$2),
-                      ),
-                    ),
-              ],
-              const Spacer(),
-              IconButton(
-                tooltip: 'Ara',
-                icon: Icon(Icons.search, size: 20, color: _searchOpen ? spec.accent : null),
-                onPressed: () => setState(() => _searchOpen = !_searchOpen),
-              ),
-              if (isReader) ...[
-                if (_toolbarEdge == ToolbarSnapEdge.top && _annotateOpen)
-                  _buildAnnotateActions(spec, horizontal: true),
-                IconButton(
-                  tooltip: 'Sayfa Yönü',
-                  icon: Icon(_readingAxis == ReadingAxis.vertical ? Icons.swap_horiz : Icons.swap_vert, size: 20),
-                  onPressed: () {
-                    setState(() {
-                      _readingAxis = _readingAxis == ReadingAxis.vertical
-                          ? ReadingAxis.horizontal
-                          : ReadingAxis.vertical;
-                    });
-                    _triggerScrubber();
-                  },
-                ),
-                IconButton(
-                  tooltip: 'Annotate',
-                  icon: Icon(Icons.edit_note, size: 21, color: _annotateOpen ? spec.accent : null),
-                  onPressed: () => setState(() => _annotateOpen = !_annotateOpen),
-                ),
-                IconButton(
-                  tooltip: 'Index',
-                  icon: Icon(Icons.menu_book_outlined, size: 20, color: _inspectorOpen ? spec.accent : null),
-                  onPressed: () {
-                    final tab = _activeTab;
-                    if (!_isWide && tab != null) {
-                      _showMobileInspectorSheet(tab);
-                    } else {
-                      setState(() => _inspectorOpen = !_inspectorOpen);
-                    }
-                  },
-                ),
-                IconButton(
-                  tooltip: 'Workspace',
-                  icon: Icon(
-                    Icons.dashboard_customize_outlined,
-                    size: 20,
-                    color: _workspaceOpen ? spec.accent : null,
-                  ),
-                  onPressed: () {
-                    final tab = _activeTab;
-                    if (!_isWide && tab != null) {
-                      _showMobileWorkspaceSheet(tab);
-                    } else {
-                      setState(() => _workspaceOpen = !_workspaceOpen);
-                    }
-                  },
-                ),
-              ] else ...[
-                IconButton(
-                  tooltip: 'Görünüm',
-                  icon: Icon(_fileViewMode == FileViewMode.grid ? Icons.view_list : Icons.grid_view, size: 20),
-                  onPressed: () => setState(() {
-                    _fileViewMode = _fileViewMode == FileViewMode.grid
-                        ? FileViewMode.list
-                        : FileViewMode.grid;
-                  }),
-                ),
-                if (_section == AppSection.myFiles)
-                  TextButton.icon(
-                    onPressed: _pickFiles,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Dosya Ekle'),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAnnotateActions(ThemeSpec spec, {required bool horizontal}) {
-    final tab = _activeTab;
-    Widget toolBtn(AnnotateTool t, IconData icon, String label) {
-      final active = _activeTool == t;
-      return IconButton(
-        tooltip: label,
-        visualDensity: VisualDensity.compact,
-        icon: Icon(icon, size: 19, color: active ? spec.accent : spec.textPrimary),
-        onPressed: () {
-          setState(() => _activeTool = t);
-          if (tab != null) {
-            _annotationsLog.insert(0, '$label • p.${tab.currentPage}');
-          }
-        },
-      );
-    }
-
-    final children = [
-      toolBtn(AnnotateTool.highlight, Icons.highlight, 'Highlight'),
-      toolBtn(AnnotateTool.underline, Icons.format_underlined, 'Underline'),
-      toolBtn(AnnotateTool.text, Icons.text_fields, 'Text'),
-      toolBtn(AnnotateTool.draw, Icons.gesture, 'Draw'),
-      if (tab != null)
-        IconButton(
-          tooltip: 'Send to Workspace',
-          visualDensity: VisualDensity.compact,
-          icon: Icon(Icons.post_add, size: 19, color: spec.accent),
-          onPressed: () => _sendCurrentPageToWorkspace(tab),
-        ),
-      GestureDetector(
-        onPanEnd: (d) {
-          final vx = d.velocity.pixelsPerSecond.dx;
-          final vy = d.velocity.pixelsPerSecond.dy;
-          setState(() {
-            if (vy.abs() > vx.abs() && vy < -120) {
-              _toolbarEdge = ToolbarSnapEdge.top;
-            } else if (vx < -120) {
-              _toolbarEdge = ToolbarSnapEdge.left;
-            } else if (vx > 120) {
-              _toolbarEdge = ToolbarSnapEdge.right;
-            } else if (_toolbarEdge == ToolbarSnapEdge.top) {
-              _toolbarEdge = ToolbarSnapEdge.right;
-            }
-          });
-        },
-        child: const Padding(
-          padding: EdgeInsets.all(5),
-          child: Icon(Icons.drag_handle, size: 19),
-        ),
-      ),
-    ];
-
-    return horizontal ? Row(mainAxisSize: MainAxisSize.min, children: children) : Column(mainAxisSize: MainAxisSize.min, children: children);
-  }
-
-  Widget _buildMobileBottomNav(ThemeSpec spec) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-      child: GlassSurface(
-        spec: spec,
-        radius: 18,
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _mobileNavItem(Icons.home_outlined, 'Home', AppSection.home, spec),
-            _mobileNavItem(Icons.build_outlined, 'Tools', AppSection.tools, spec),
-            _mobileNavItem(Icons.folder_outlined, 'Files', AppSection.myFiles, spec),
-            _mobileNavItem(Icons.settings_outlined, 'Settings', AppSection.settings, spec),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _mobileNavItem(IconData icon, String label, AppSection target, ThemeSpec spec) {
-    final active = _section == target;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => setState(() => _section = target),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 19, color: active ? spec.accent : spec.textSecondary),
-            Text(label, style: TextStyle(fontSize: 10, fontWeight: active ? FontWeight.w700 : FontWeight.w500, color: active ? spec.accent : spec.textSecondary)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSidebar(ThemeSpec spec) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 0, 8),
-      child: SizedBox(
-        width: 200,
-        child: GlassSurface(
-          spec: spec,
-          radius: 18,
-          child: ListView(
-            children: [
-              ListTile(dense: true, leading: const Icon(Icons.home_outlined), title: const Text('Home'), onTap: () => setState(() => _section = AppSection.home)),
-              ListTile(dense: true, leading: const Icon(Icons.build_outlined), title: const Text('Tools'), onTap: () => setState(() => _section = AppSection.tools)),
-              ListTile(dense: true, leading: const Icon(Icons.folder_outlined), title: const Text('My Files'), onTap: () => setState(() => _section = AppSection.myFiles)),
-              const Divider(height: 16),
-              const ListTile(dense: true, leading: Icon(Icons.cloud_outlined, size: 18), title: Text('Google Drive')),
-              const Divider(height: 16),
-              ListTile(dense: true, leading: const Icon(Icons.settings_outlined), title: const Text('Settings'), onTap: () => setState(() => _section = AppSection.settings)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVerticalTabs(ThemeSpec spec) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 0, 8),
-      child: GlassSurface(
-        spec: spec,
-        radius: 16,
-        padding: const EdgeInsets.all(6),
-        child: ListView.builder(
-          itemCount: _openTabs.length,
-          itemBuilder: (ctx, i) {
-            final active = i == _activeTabIndex;
-            final doc = _openTabs[i];
-            return Container(
-              margin: const EdgeInsets.only(bottom: 4),
-              decoration: BoxDecoration(
-                color: active ? spec.accent.withValues(alpha: 0.16) : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.picture_as_pdf, size: 17, color: Color(0xFFD93829)),
-                title: Text(doc.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: InkWell(onTap: () => _closeTab(i), child: const Icon(Icons.close, size: 14)),
-                onTap: () => setState(() => _activeTabIndex = i),
-              ),
-            );
+    final spec = widget.spec;
+    return Scaffold(
+      backgroundColor: spec.bg,
+      body: SafeArea(
+        child: Listener(
+          onPointerDown: (_) {
+            if (_autoHideEnabled && _inReader) _resetAutoHideTimer();
           },
+          child: _inReader ? _buildReaderShell(spec) : _buildLibraryShell(spec),
         ),
       ),
+      floatingActionButton: !_inReader
+          ? FloatingActionButton(
+              onPressed: _openImportMenu,
+              backgroundColor: spec.accent,
+              foregroundColor: Colors.white,
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add, size: 28),
+            )
+          : null,
     );
   }
 
-  Widget _buildMainContent(ThemeSpec spec) => switch (_section) {
-        AppSection.home => _buildHome(spec),
-        AppSection.tools => _buildTools(spec),
-        AppSection.myFiles => _buildMyFiles(spec),
-        AppSection.settings => _buildSettings(spec),
-        AppSection.reader => _buildReader(spec),
-      };
-
-  Widget _buildHome(ThemeSpec spec) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 110),
+  // =========================================================
+  // LIBRARY SHELL (Files, Recents, Tools, Settings)
+  // =========================================================
+  Widget _buildLibraryShell(ThemeSpec spec) {
+    final isWide = MediaQuery.of(context).size.width >= 720;
+    return Row(
       children: [
-        const Text('Home', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        if (!_hintDismissed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: GlassSurface(
-              spec: spec,
-              radius: 14,
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 18, color: spec.accent),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('PDF belgelerini aç, sekmelerle çalış ve Workspace\'e alıntı topla.')),
-                  IconButton(icon: const Icon(Icons.close, size: 17), onPressed: _dismissHintForever),
-                ],
-              ),
+        if (isWide)
+          Container(
+            width: 84,
+            color: spec.surface,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              children: [
+                _NavRailItem(
+                  spec: spec,
+                  icon: Icons.folder_rounded,
+                  label: 'Files',
+                  selected: _navSection == NavSection.files,
+                  onTap: () => setState(() => _navSection = NavSection.files),
+                ),
+                const SizedBox(height: 12),
+                _NavRailItem(
+                  spec: spec,
+                  icon: Icons.schedule_rounded,
+                  label: 'Recents',
+                  selected: _navSection == NavSection.recents,
+                  onTap: () => setState(() => _navSection = NavSection.recents),
+                ),
+                const SizedBox(height: 12),
+                _NavRailItem(
+                  spec: spec,
+                  icon: Icons.grid_view_rounded,
+                  label: 'Tools',
+                  selected: _navSection == NavSection.tools,
+                  onTap: () => setState(() => _navSection = NavSection.tools),
+                ),
+                const SizedBox(height: 12),
+                _NavRailItem(
+                  spec: spec,
+                  icon: Icons.settings_rounded,
+                  label: 'Settings',
+                  selected: _navSection == NavSection.settings,
+                  onTap: () => setState(() => _navSection = NavSection.settings),
+                ),
+              ],
             ),
           ),
-        const Text('Recents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        if (_docs.isEmpty)
-          Text('Henüz dosya yok.', style: TextStyle(color: spec.textSecondary))
-        else if (_fileViewMode == FileViewMode.list)
-          for (final d in _docs)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: GlassSurface(
-                spec: spec,
-                radius: 12,
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
-                  title: Text(d.title),
-                  subtitle: Text('${d.pageCount} p • ${d.sizeLabel}'),
-                  onTap: () => _openDoc(d),
-                ),
-              ),
-            )
-        else
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+        Expanded(
+          child: Column(
             children: [
-              for (final d in _docs)
-                InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _openDoc(d),
-                  child: SizedBox(
-                    width: _isWide ? 148 : (MediaQuery.of(context).size.width - 42) / 2,
-                    child: GlassSurface(
-                      spec: spec,
-                      radius: 14,
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.picture_as_pdf, size: 28, color: Color(0xFFD93829)),
-                          const SizedBox(height: 6),
-                          Text(d.title, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis),
-                          Text('${d.pageCount} p', style: TextStyle(fontSize: 11, color: spec.textSecondary)),
-                        ],
+              // Search Bar
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Row(
+                  children: [
+                    if (!isWide)
+                      IconButton(
+                        icon: const Icon(Icons.menu_rounded),
+                        onPressed: () => setState(() {
+                          _navSection = _navSection == NavSection.tools
+                              ? NavSection.files
+                              : NavSection.tools;
+                        }),
                       ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  Widget _buildTools(ThemeSpec spec) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('Tools', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final t in const [('Annotate', Icons.highlight), ('Workspace', Icons.dashboard_customize_outlined)])
-                InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    if (_docs.isEmpty) {
-                      _pickFiles();
-                      return;
-                    }
-                    _openDoc(_docs.first);
-                    setState(() {
-                      if (t.$1 == 'Annotate') _annotateOpen = true;
-                      if (t.$1 == 'Workspace') _workspaceOpen = true;
-                    });
-                  },
-                  child: SizedBox(
-                    width: 148,
-                    child: GlassSurface(
-                      spec: spec,
-                      radius: 14,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          Icon(t.$2, color: spec.accent),
-                          const SizedBox(height: 6),
-                          Text(t.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      );
-
-  Widget _buildMyFiles(ThemeSpec spec) {
-    final list = _docs.where((d) => _activeFolder == 'My Files' || d.folder == _activeFolder).toList();
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(_activeFolder, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final f in _folders)
-              ChoiceChip(label: Text(f), selected: _activeFolder == f, onSelected: (_) => setState(() => _activeFolder = f)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (_fileViewMode == FileViewMode.grid)
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final d in list)
-                SizedBox(
-                  width: _isWide ? 156 : (MediaQuery.of(context).size.width - 42) / 2,
-                  child: GlassSurface(
-                    spec: spec,
-                    radius: 14,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => _openDoc(d),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
+                    Expanded(
+                      child: Container(
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: spec.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: spec.glassBorder),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
                           children: [
-                            const Icon(Icons.picture_as_pdf, size: 28, color: Color(0xFFD93829)),
-                            const SizedBox(height: 6),
-                            Text(d.title, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis),
+                            Icon(Icons.search_rounded, size: 18, color: spec.textSecondary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchController,
+                                decoration: InputDecoration(
+                                  hintText: 'Search',
+                                  hintStyle: TextStyle(color: spec.textSecondary, fontSize: 14),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
-          )
-        else
-          for (final d in list)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: GlassSurface(
-                spec: spec,
-                radius: 12,
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD93829)),
-                  title: Text(d.title),
-                  subtitle: Text('${d.pageCount} sayfa • ${d.sizeLabel}'),
-                  onTap: () => _openDoc(d),
-                ),
-              ),
-            ),
-      ],
-    );
-  }
-
-  Widget _buildSettings(ThemeSpec spec) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 110),
-      children: [
-        const Text('Settings', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 12),
-        GlassSurface(
-          spec: spec,
-          radius: 16,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SegmentedButton<BaseThemeMode>(
-                segments: const [
-                  ButtonSegment(value: BaseThemeMode.lightMat, label: Text('Light-Mat')),
-                  ButtonSegment(value: BaseThemeMode.darkOled, label: Text('Dark-OLED')),
-                  ButtonSegment(value: BaseThemeMode.sepia, label: Text('Sepia')),
-                ],
-                selected: {_baseTheme},
-                onSelectionChanged: (s) => setState(() => _baseTheme = s.first),
-              ),
-              const Divider(height: 20),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Transparency'),
-                value: _transparencyEnabled,
-                onChanged: (v) => setState(() => _transparencyEnabled = v),
-              ),
-              if (_transparencyEnabled) ...[
-                Row(
-                  children: [
-                    const Text('Şeffaflık'),
-                    const Spacer(),
-                    Text('${_transparency.round()} / 100', style: TextStyle(color: spec.accent, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 8),
+                    if (_tabs.isNotEmpty)
+                      FilledButton.tonalIcon(
+                        onPressed: () => setState(() => _inReader = true),
+                        icon: const Icon(Icons.menu_book_rounded, size: 18),
+                        label: const Text('Reader'),
+                      ),
                   ],
                 ),
-                Slider(
-                  value: _transparency,
-                  min: 0,
-                  max: 100,
-                  divisions: 100,
-                  onChanged: (v) => setState(() => _transparency = v),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        GlassSurface(
-          spec: spec,
-          radius: 16,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('mpdf v$kAppVersion (Build $kAppBuild)', style: TextStyle(fontWeight: FontWeight.w800, color: spec.accent)),
-              const SizedBox(height: 6),
-              for (final c in kChangelog) Text('• $c', style: TextStyle(fontSize: 12, color: spec.textSecondary)),
+              ),
+              Expanded(child: _buildLibraryContent(spec)),
             ],
           ),
         ),
@@ -1218,32 +537,268 @@ class _MpdfShellState extends State<MpdfShell> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _buildReader(ThemeSpec spec) {
+  Widget _buildLibraryContent(ThemeSpec spec) {
+    switch (_navSection) {
+      case NavSection.tools:
+        return _buildToolsView(spec);
+      case NavSection.settings:
+        return _buildSettingsView(spec);
+      case NavSection.recents:
+        return _buildRecentsView(spec);
+      case NavSection.files:
+        return _buildFilesView(spec);
+    }
+  }
+
+  Widget _buildFilesView(ThemeSpec spec) {
+    final items = [
+      (Icons.folder_rounded, const Color(0xFF38BDF8), 'Files', 'Device storage'),
+      (Icons.photo_rounded, const Color(0xFF34D399), 'Photos', 'Gallery imports'),
+      (Icons.delete_rounded, const Color(0xFF94A3B8), 'Trash', '11 items'),
+      (Icons.folder_copy_rounded, const Color(0xFF60A5FA), 'Split Exports', '2 items'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Files',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: spec.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: GridView.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 200,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: 0.92,
+              ),
+              itemCount: items.length,
+              itemBuilder: (ctx, i) {
+                final it = items[i];
+                return InkWell(
+                  onTap: () {
+                    if (_tabs.isNotEmpty) setState(() => _inReader = true);
+                  },
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: spec.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: spec.glassBorder),
+                    ),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(it.$1, size: 54, color: it.$2),
+                        const SizedBox(height: 14),
+                        Text(
+                          it.$3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: spec.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          it.$4,
+                          style: TextStyle(fontSize: 12, color: spec.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecentsView(ThemeSpec spec) {
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: _tabs.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (ctx, i) {
+        final t = _tabs[i];
+        return ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: spec.glassBorder),
+          ),
+          tileColor: spec.surface,
+          leading: Icon(Icons.picture_as_pdf_rounded, color: spec.accent),
+          title: Text(t.title, style: TextStyle(color: spec.textPrimary, fontWeight: FontWeight.w600)),
+          subtitle: Text('Sayfa ${t.currentPage} / ${t.totalPages}', style: TextStyle(color: spec.textSecondary)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () {
+            setState(() {
+              _activeTabIndex = i;
+              _inReader = true;
+            });
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildToolsView(ThemeSpec spec) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Center(
+          child: Text(
+            'Tools',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: spec.textPrimary),
+          ),
+        ),
+        const SizedBox(height: 20),
+        _ToolSection(
+          spec: spec,
+          title: 'Convert from PDF',
+          items: const [
+            ('PDF to Word', Icons.description_rounded, Color(0xFF2563EB)),
+            ('PDF to Excel', Icons.table_chart_rounded, Color(0xFF16A34A)),
+            ('PDF to PowerPoint', Icons.slideshow_rounded, Color(0xFFEA580C)),
+            ('PDF to TXT', Icons.text_snippet_rounded, Color(0xFFD97706)),
+            ('PDF to RTF', Icons.article_rounded, Color(0xFF7C3AED)),
+            ('PDF to JPG', Icons.image_rounded, Color(0xFFEA580C)),
+            ('PDF to PNG', Icons.photo_rounded, Color(0xFFF59E0B)),
+          ],
+        ),
+        const SizedBox(height: 24),
+        _ToolSection(
+          spec: spec,
+          title: 'Convert to PDF',
+          items: const [
+            ('Word to PDF', Icons.description_outlined, Color(0xFF2563EB)),
+            ('Excel to PDF', Icons.table_view_rounded, Color(0xFF16A34A)),
+            ('PowerPoint to PDF', Icons.co_present_rounded, Color(0xFFEA580C)),
+            ('TXT to PDF', Icons.notes_rounded, Color(0xFFD97706)),
+            ('RTF to PDF', Icons.article_outlined, Color(0xFF7C3AED)),
+            ('Markdown to PDF', Icons.code_rounded, Color(0xFFDC2626)),
+            ('Images to PDF', Icons.collections_rounded, Color(0xFFF97316)),
+          ],
+        ),
+        const SizedBox(height: 24),
+        _ToolSection(
+          spec: spec,
+          title: 'Others',
+          items: const [
+            ('Merge', Icons.merge_type_rounded, Color(0xFFEF4444)),
+            ('Split', Icons.content_cut_rounded, Color(0xFFEF4444)),
+            ('Reduce File Size', Icons.compress_rounded, Color(0xFFEF4444)),
+            ('Compress to ZIP', Icons.folder_zip_rounded, Color(0xFFEF4444)),
+            ('Extract Pages', Icons.upload_file_rounded, Color(0xFFEF4444)),
+            ('Crop Pages', Icons.crop_rounded, Color(0xFFEF4444)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSettingsView(ThemeSpec spec) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'Appearance',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: spec.textPrimary),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<AppThemeMode>(
+          segments: const [
+            ButtonSegment(value: AppThemeMode.lightMat, label: Text('Light')),
+            ButtonSegment(value: AppThemeMode.darkOled, label: Text('Dark')),
+            ButtonSegment(value: AppThemeMode.sepia, label: Text('Sepia')),
+          ],
+          selected: {spec.mode},
+          onSelectionChanged: (s) => widget.onThemeChanged(s.first),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Glass Transparency: ${(spec.glassOpacity * 100).round()}%',
+          style: TextStyle(color: spec.textPrimary),
+        ),
+        Slider(
+          value: spec.glassOpacity,
+          min: 0.45,
+          max: 0.98,
+          onChanged: widget.onOpacityChanged,
+        ),
+      ],
+    );
+  }
+
+  // =========================================================
+  // READER SHELL
+  // =========================================================
+  Widget _buildReaderShell(ThemeSpec spec) {
     final tab = _activeTab;
     if (tab == null) {
-      return Center(child: FilledButton.icon(onPressed: _pickFiles, icon: const Icon(Icons.folder_open), label: const Text('Files')));
+      return Center(
+        child: FilledButton.icon(
+          onPressed: () => setState(() => _inReader = false),
+          icon: const Icon(Icons.folder_open_rounded),
+          label: const Text('Open Files'),
+        ),
+      );
     }
 
     return Column(
       children: [
-        if (!_verticalTabs && !_immersiveMode) _buildHorizontalTabs(spec),
+        // TOP BAR + INTEGRATED ANNOTATE CAPSULE (when docked top)
+        if (!_chromeHidden) _buildTopBar(spec, tab),
+
+        // CHROME-STYLE REORDERABLE TAB BAR (fixed height, never overlaps content)
+        if (!_chromeHidden) _buildChromeTabBar(spec),
+
+        // MAIN VIEWPORT AREA
         Expanded(
           child: Row(
             children: [
-              Expanded(child: _buildPdfViewport(tab, spec)),
-              if (_isWide && _workspaceOpen) ...[
-                _ColumnResizeHandle(
-                  spec: spec,
-                  onDragDelta: (dx) => setState(() => _workspaceWidth = (_workspaceWidth - dx).clamp(240.0, 660.0).toDouble()),
+              if (_toolbarDock == ToolbarDock.left && !_chromeHidden)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, top: 8, bottom: 8),
+                  child: _buildAnnotateCapsule(spec, vertical: true),
                 ),
-                SizedBox(width: _workspaceWidth, child: _buildWorkspacePanel(tab, spec)),
+              Expanded(
+                child: _buildPdfViewport(spec, tab),
+              ),
+              if (_toolbarDock == ToolbarDock.right && !_chromeHidden)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 8, bottom: 8),
+                  child: _buildAnnotateCapsule(spec, vertical: true),
+                ),
+              if (_splitViewWorkspace && !_chromeHidden) ...[
+                _ResizeHandle(
+                  spec: spec,
+                  onDelta: (dx) => setState(() {
+                    _workspaceWidth = (_workspaceWidth - dx).clamp(210.0, 520.0);
+                  }),
+                ),
+                SizedBox(width: _workspaceWidth, child: _buildWorkspacePanel(spec, tab)),
               ],
-              if (_isWide && _inspectorOpen) ...[
-                _ColumnResizeHandle(
+              if (_inspectorOpen && !_chromeHidden) ...[
+                _ResizeHandle(
                   spec: spec,
-                  onDragDelta: (dx) => setState(() => _inspectorWidth = (_inspectorWidth - dx).clamp(260.0, 540.0).toDouble()),
+                  onDelta: (dx) => setState(() {
+                    _inspectorWidth = (_inspectorWidth - dx).clamp(180.0, 460.0);
+                  }),
                 ),
-                SizedBox(width: _inspectorWidth, child: _buildInspectorPanel(tab, spec)),
+                SizedBox(width: _inspectorWidth, child: _buildInspectorPanel(spec, tab)),
               ],
             ],
           ),
@@ -1252,36 +807,152 @@ class _MpdfShellState extends State<MpdfShell> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _buildHorizontalTabs(ThemeSpec spec) {
-    return SizedBox(
-      height: 36,
-      child: ListView.builder(
+  Widget _buildTopBar(ThemeSpec spec, PdfTabData tab) {
+    return Container(
+      height: 50,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: spec.glassFill,
+        border: Border(bottom: BorderSide(color: spec.glassBorder)),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Library',
+            icon: const Icon(Icons.chevron_left_rounded),
+            onPressed: () => setState(() => _inReader = false),
+          ),
+          IconButton(
+            tooltip: 'Inspector Panel',
+            icon: Icon(
+              _inspectorOpen ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined,
+              color: _inspectorOpen ? spec.accent : spec.textPrimary,
+            ),
+            onPressed: () => setState(() => _inspectorOpen = !_inspectorOpen),
+          ),
+          if (_toolbarDock == ToolbarDock.top) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Center(
+                child: _buildAnnotateCapsule(spec, vertical: false),
+              ),
+            ),
+          ] else
+            const Spacer(),
+          // Split-View Workspace Toggle
+          IconButton(
+            tooltip: 'Split-View Workspace',
+            icon: Icon(
+              Icons.vertical_split_rounded,
+              color: _splitViewWorkspace ? spec.accent : spec.textPrimary,
+            ),
+            onPressed: () => setState(() => _splitViewWorkspace = !_splitViewWorkspace),
+          ),
+          // Auto-Hide Focus Mode Toggle
+          IconButton(
+            tooltip: 'Odak Modu (Auto-hide)',
+            icon: Icon(
+              _autoHideEnabled ? Icons.visibility_off_rounded : Icons.visibility_outlined,
+              color: _autoHideEnabled ? spec.accent : spec.textPrimary,
+            ),
+            onPressed: _toggleAutoHide,
+          ),
+          IconButton(
+            tooltip: 'Dock Position',
+            icon: const Icon(Icons.swap_horiz_rounded),
+            onPressed: _cycleToolbarDock,
+          ),
+          IconButton(
+            tooltip: 'Import / New',
+            icon: const Icon(Icons.add_box_outlined),
+            onPressed: _openImportMenu,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChromeTabBar(ThemeSpec spec) {
+    return Container(
+      height: 44,
+      color: spec.surface.withOpacity(spec.brightness == Brightness.dark ? 0.85 : 0.75),
+      padding: const EdgeInsets.only(top: 6, left: 6, right: 6),
+      child: ReorderableListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        itemCount: _openTabs.length,
+        buildDefaultDragHandles: false,
+        onReorder: (oldIndex, newIndex) {
+          setState(() {
+            if (newIndex > oldIndex) newIndex -= 1;
+            final moved = _tabs.removeAt(oldIndex);
+            _tabs.insert(newIndex, moved);
+            if (_activeTabIndex == oldIndex) {
+              _activeTabIndex = newIndex;
+            } else if (oldIndex < _activeTabIndex && newIndex >= _activeTabIndex) {
+              _activeTabIndex -= 1;
+            } else if (oldIndex > _activeTabIndex && newIndex <= _activeTabIndex) {
+              _activeTabIndex += 1;
+            }
+          });
+        },
+        itemCount: _tabs.length,
         itemBuilder: (ctx, i) {
           final active = i == _activeTabIndex;
-          return Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: GlassSurface(
-              spec: spec,
-              radius: 10,
-              elevated: active,
-              padding: const EdgeInsets.only(left: 10, right: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkWell(
-                    onTap: () => setState(() => _activeTabIndex = i),
-                    child: Text(_openTabs[i].title, style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+          final tab = _tabs[i];
+          return ReorderableDelayedDragStartListener(
+            key: ValueKey(tab.id),
+            index: i,
+            child: GestureDetector(
+              onTap: () => setState(() => _activeTabIndex = i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                margin: EdgeInsets.only(right: 4, top: active ? 0 : 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: active ? spec.bg : spec.surface.withOpacity(0.45),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                  border: Border.all(
+                    color: active ? spec.glassBorder : Colors.transparent,
                   ),
-                  IconButton(
-                    constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.close, size: 13),
-                    onPressed: () => _closeTab(i),
-                  ),
-                ],
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.06),
+                            blurRadius: 6,
+                            offset: const Offset(0, -1),
+                          )
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(
+                        tab.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                          color: active ? spec.textPrimary : spec.textSecondary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _tabs.removeAt(i);
+                          if (_activeTabIndex >= _tabs.length && _tabs.isNotEmpty) {
+                            _activeTabIndex = _tabs.length - 1;
+                          }
+                        });
+                      },
+                      child: Icon(Icons.close_rounded, size: 14, color: spec.textSecondary),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -1290,292 +961,553 @@ class _MpdfShellState extends State<MpdfShell> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _buildPdfViewport(PdfTabItem tab, ThemeSpec spec) {
-    final progress = (tab.currentPage - 1) / math.max(1, tab.pageCount - 1);
+  Widget _buildAnnotateCapsule(ThemeSpec spec, {required bool vertical}) {
+    final tools = [
+      (AnnotateTool.highlight, Icons.lightbulb_rounded),
+      (AnnotateTool.underline, Icons.format_underline_rounded),
+      (AnnotateTool.text, Icons.text_fields_rounded),
+      (AnnotateTool.draw, Icons.draw_rounded),
+      (AnnotateTool.sendToWorkspace, Icons.note_add_outlined),
+    ];
 
+    final children = [
+      for (final t in tools)
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(
+            t.$2,
+            size: 19,
+            color: _activeTool == t.$1 ? spec.accent : spec.textPrimary,
+          ),
+          onPressed: () {
+            setState(() => _activeTool = t.$1);
+            if (t.$1 == AnnotateTool.sendToWorkspace && _activeTab != null) {
+              setState(() {
+                _splitViewWorkspace = true;
+                _activeTab!.excerpts.add(
+                  'Sayfa ${_activeTab!.currentPage}: Yeni alıntı eklendi',
+                );
+              });
+            }
+          },
+        ),
+      IconButton(
+        tooltip: 'Kapsülü Taşı (Sağ / Üst / Sol)',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.drag_handle_rounded, size: 18, color: spec.textSecondary),
+        onPressed: _cycleToolbarDock,
+      ),
+    ];
+
+    return GlassSurface(
+      spec: spec,
+      radius: 22,
+      elevated: true,
+      padding: EdgeInsets.symmetric(
+        horizontal: vertical ? 2 : 6,
+        vertical: vertical ? 6 : 2,
+      ),
+      child: vertical
+          ? Column(mainAxisSize: MainAxisSize.min, children: children)
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(mainAxisSize: MainAxisSize.min, children: children),
+            ),
+    );
+  }
+
+  Widget _buildPdfViewport(ThemeSpec spec, PdfTabData tab) {
     return GestureDetector(
-      behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (_pdfScale <= 1.05) setState(() => _immersiveMode = !_immersiveMode);
+        if (_chromeHidden) setState(() => _chromeHidden = false);
       },
       onDoubleTap: () {
+        final currentScale = _zoomController.value.getMaxScaleOnAxis();
         setState(() {
-          if (_pdfScale > 1.05) {
-            _pdfTransform.value = Matrix4.identity();
-            _pdfScale = 1.0;
+          if (currentScale > 1.2) {
+            _zoomController.value = Matrix4.identity();
+            tab.zoom = 1.0;
           } else {
-            _pdfTransform.value = Matrix4.diagonal3Values(2.0, 2.0, 1.0);
-            _pdfScale = 2.0;
+            _zoomController.value = Matrix4.identity()..scale(1.75);
+            tab.zoom = 1.75;
           }
         });
       },
-      onVerticalDragUpdate: (d) {
-        if (_pdfScale > 1.05) return;
-        _triggerScrubber();
-        if (_readingAxis == ReadingAxis.vertical && d.primaryDelta != null) {
-          _jumpToPage(tab.currentPage + (d.primaryDelta! < 0 ? 1 : -1), pushHistory: false);
-        }
-      },
-      onHorizontalDragUpdate: (d) {
-        if (_pdfScale > 1.05) return;
-        _triggerScrubber();
-        if (_readingAxis == ReadingAxis.horizontal && d.primaryDelta != null) {
-          _jumpToPage(tab.currentPage + (d.primaryDelta! < 0 ? 1 : -1), pushHistory: false);
-        }
-      },
       child: Stack(
-        fit: StackFit.expand,
         children: [
           InteractiveViewer(
-            transformationController: _pdfTransform,
-            minScale: 1.0,
-            maxScale: 4.5,
-            panEnabled: _pdfScale > 1.02,
-            onInteractionUpdate: (_) {
-              final next = _pdfTransform.value.getMaxScaleOnAxis();
-              if ((next - _pdfScale).abs() > 0.02) setState(() => _pdfScale = next);
+            transformationController: _zoomController,
+            minScale: 0.8,
+            maxScale: 4.0,
+            onInteractionEnd: (_) {
+              setState(() => tab.zoom = _zoomController.value.getMaxScaleOnAxis());
             },
             child: Container(
-              color: spec.pageBg,
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tab.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  const Divider(height: 18),
-                  Text('Sayfa ${tab.currentPage} / ${tab.pageCount}', style: TextStyle(fontWeight: FontWeight.w700, color: spec.accent)),
-                  const SizedBox(height: 8),
-                  Text('Aktif araç: ${_activeTool.name} • Ölçek: ${_pdfScale.toStringAsFixed(1)}x', style: TextStyle(color: spec.textSecondary)),
-                ],
-              ),
-            ),
-          ),
-
-          if (_annotateOpen && !_immersiveMode && _toolbarEdge != ToolbarSnapEdge.top)
-            Positioned(
-              right: _toolbarEdge == ToolbarSnapEdge.right ? 10 : null,
-              left: _toolbarEdge == ToolbarSnapEdge.left ? 10 : null,
-              top: 32,
-              child: GlassSurface(
-                spec: spec,
-                radius: 20,
-                padding: const EdgeInsets.all(4),
-                child: _buildAnnotateActions(spec, horizontal: false),
-              ),
-            ),
-
-          if (_readingAxis == ReadingAxis.vertical)
-            Positioned(
-              right: 4,
-              top: 24,
-              bottom: 64,
-              child: IgnorePointer(
-                ignoring: !_scrubberVisible,
-                child: AnimatedOpacity(
-                  opacity: _scrubberVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: _buildScrubberTrack(tab, progress, vertical: true, spec: spec),
+              width: double.infinity,
+              height: double.infinity,
+              color: spec.bg,
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 720, minHeight: 520),
+                  decoration: BoxDecoration(
+                    color: spec.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: spec.glassBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.06),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tab.title,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: spec.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Divider(color: spec.glassBorder),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Sayfa ${tab.currentPage} / ${tab.totalPages}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: spec.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Aktif araç: ${_activeTool.name} • Ölçek: ${tab.zoom.toStringAsFixed(1)}x',
+                        style: TextStyle(fontSize: 13.5, color: spec.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-
-          if (!_immersiveMode)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(color: const Color(0xFF1F242D).withValues(alpha: 0.9), borderRadius: BorderRadius.circular(14)),
-                child: Text('${tab.currentPage} of ${tab.pageCount}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+          // Page indicator pill
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.75),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${tab.currentPage} of ${tab.totalPages}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildScrubberTrack(PdfTabItem tab, double progress, {required bool vertical, required ThemeSpec spec}) {
-    return LayoutBuilder(
-      builder: (ctx, c) => GestureDetector(
-        onVerticalDragStart: (_) => _draggingScrubber = true,
-        onVerticalDragUpdate: (d) {
-          final p = (d.localPosition.dy / math.max(1.0, c.maxHeight)).clamp(0.0, 1.0).toDouble();
-          _jumpToPage((p * (tab.pageCount - 1)).round() + 1, pushHistory: false);
-        },
-        onVerticalDragEnd: (_) => _draggingScrubber = false,
-        child: SizedBox(
-          width: 22,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(width: 4, color: Colors.black26),
-              Positioned(
-                top: ((c.maxHeight - 22) * progress).clamp(0.0, c.maxHeight),
-                child: Container(width: 16, height: 22, decoration: BoxDecoration(color: spec.accent, borderRadius: BorderRadius.circular(8))),
+  // Never wraps or bloats when narrowed: icons + centered active title only
+  Widget _buildInspectorPanel(ThemeSpec spec, PdfTabData tab) {
+    final activeTitle = switch (_inspectorTab) {
+      InspectorTab.outlines => 'Outlines',
+      InspectorTab.marks => 'Marks',
+      InspectorTab.notes => 'Notes',
+    };
+
+    return Container(
+      decoration: BoxDecoration(
+        color: spec.surface,
+        border: Border(left: BorderSide(color: spec.glassBorder)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: spec.glassBorder)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.list_rounded,
+                    size: 20,
+                    color: _inspectorTab == InspectorTab.outlines ? spec.accent : spec.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _inspectorTab = InspectorTab.outlines),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.bookmark_outline_rounded,
+                    size: 19,
+                    color: _inspectorTab == InspectorTab.marks ? spec.accent : spec.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _inspectorTab = InspectorTab.marks),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 19,
+                    color: _inspectorTab == InspectorTab.notes ? spec.accent : spec.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _inspectorTab = InspectorTab.notes),
+                ),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.close_rounded, size: 18, color: spec.textSecondary),
+                  onPressed: () => setState(() => _inspectorOpen = false),
+                ),
+              ],
+            ),
+          ),
+          // Centered single active title
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: spec.bg.withOpacity(0.5),
+              border: Border(bottom: BorderSide(color: spec.glassBorder)),
+            ),
+            child: Text(
+              activeTitle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: spec.textPrimary,
               ),
-            ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Text(
+                  '$activeTitle content for ${tab.title}',
+                  style: TextStyle(fontSize: 12.5, color: spec.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWorkspacePanel(ThemeSpec spec, PdfTabData tab) {
+    return Container(
+      decoration: BoxDecoration(
+        color: spec.surface,
+        border: Border(left: BorderSide(color: spec.glassBorder)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: spec.glassBorder)),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  'WORKSPACE',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: spec.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.close_rounded, size: 18, color: spec.textSecondary),
+                  onPressed: () => setState(() => _splitViewWorkspace = false),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: tab.excerpts.isEmpty
+                ? Center(
+                    child: Text(
+                      'No excerpts yet',
+                      style: TextStyle(fontSize: 12.5, color: spec.textSecondary),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: tab.excerpts.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, i) => Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: spec.bg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: spec.glassBorder),
+                      ),
+                      child: Text(
+                        tab.excerpts[i],
+                        style: TextStyle(fontSize: 12.5, color: spec.textPrimary),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =========================================================
+// REUSABLE SUB-WIDGETS
+// =========================================================
+
+class _ResizeHandle extends StatelessWidget {
+  final ThemeSpec spec;
+  final ValueChanged<double> onDelta;
+
+  const _ResizeHandle({required this.spec, required this.onDelta});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: (d) => onDelta(d.delta.dx),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeLeftRight,
+        child: Container(
+          width: 6,
+          color: Colors.transparent,
+          child: Center(
+            child: Container(
+              width: 2,
+              height: 36,
+              decoration: BoxDecoration(
+                color: spec.glassBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildWorkspacePanel(PdfTabItem tab, ThemeSpec spec, {bool isSheet = false}) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(isSheet ? 10 : 0, 4, isSheet ? 10 : 6, 8),
-      child: GlassSurface(
-        spec: spec,
-        radius: 18,
+class _NavRailItem extends StatelessWidget {
+  final ThemeSpec spec;
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavRailItem({
+    required this.spec,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
         child: Column(
           children: [
-            SizedBox(
-              height: 44,
-              child: Row(
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: selected ? spec.accent.withOpacity(0.16) : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, size: 22, color: selected ? spec.accent : spec.textSecondary),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? spec.textPrimary : spec.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolSection extends StatelessWidget {
+  final ThemeSpec spec;
+  final String title;
+  final List<(String, IconData, Color)> items;
+
+  const _ToolSection({
+    required this.spec,
+    required this.title,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: spec.textSecondary),
+        ),
+        const SizedBox(height: 12),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 120,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.92,
+          ),
+          itemCount: items.length,
+          itemBuilder: (ctx, i) {
+            final item = items[i];
+            return Container(
+              decoration: BoxDecoration(
+                color: spec.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: spec.glassBorder),
+              ),
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const SizedBox(width: 12),
-                  Icon(Icons.dashboard_customize, size: 17, color: spec.accent),
-                  const SizedBox(width: 8),
-                  const Text('Workspace', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => isSheet ? Navigator.of(context).pop() : setState(() => _workspaceOpen = false),
+                  Icon(item.$2, size: 28, color: item.$3),
+                  const SizedBox(height: 8),
+                  Text(
+                    item.$1,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: spec.textPrimary),
                   ),
                 ],
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: InteractiveViewer(
-                transformationController: _workspaceTransform,
-                minScale: 0.4,
-                maxScale: 3.0,
-                constrained: false,
-                child: SizedBox(
-                  width: 1200,
-                  height: 900,
-                  child: Stack(
-                    children: [
-                      for (final b in _bubbles)
-                        Positioned(
-                          left: b.position.dx,
-                          top: b.position.dy,
-                          child: GestureDetector(
-                            onTap: () => _navigateToBubbleSource(b),
-                            onPanUpdate: (d) => setState(() {
-                              _selectedBubbleId = b.id;
-                              b.position += d.delta;
-                            }),
-                            child: Container(
-                              width: 230,
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: b.color,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: _selectedBubbleId == b.id ? spec.accent : Colors.black12,
-                                  width: _selectedBubbleId == b.id ? 2 : 1,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('${b.docTitle} • p.${b.page}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black87)),
-                                  const SizedBox(height: 4),
-                                  Text(b.text, style: const TextStyle(fontSize: 12, color: Colors.black87)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+            );
+          },
         ),
-      ),
+      ],
     );
   }
+}
 
-  Widget _buildInspectorPanel(PdfTabItem tab, ThemeSpec spec, {bool isSheet = false}) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(isSheet ? 10 : 0, 4, 8, 8),
-      child: GlassSurface(
-        spec: spec,
-        radius: 18,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<InspectorTab>(
-                    segments: const [
-                      ButtonSegment(value: InspectorTab.outlines, label: Text('Outlines')),
-                      ButtonSegment(value: InspectorTab.bookmarks, label: Text('Marks')),
-                      ButtonSegment(value: InspectorTab.annotations, label: Text('Notes')),
-                    ],
-                    selected: {_inspectorTab},
-                    onSelectionChanged: (s) => setState(() => _inspectorTab = s.first),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => isSheet ? Navigator.of(context).pop() : setState(() => _inspectorOpen = false),
-                ),
-              ],
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView(
-                children: switch (_inspectorTab) {
-                  InspectorTab.outlines => [
-                      for (final p in const [1, 12, 48]) ListTile(dense: true, title: Text('Bölüm • Sayfa $p'), onTap: () => _jumpToPage(p)),
-                    ],
-                  InspectorTab.bookmarks => [
-                      for (final p in tab.bookmarks) ListTile(dense: true, title: Text('Page $p'), onTap: () => _jumpToPage(p)),
-                    ],
-                  InspectorTab.annotations => [
-                      for (final a in _annotationsLog) ListTile(dense: true, leading: const Icon(Icons.highlight, size: 16), title: Text(a)),
-                    ],
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+class _ImportCard extends StatelessWidget {
+  final ThemeSpec spec;
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final VoidCallback onTap;
 
-  Widget _buildRotatingPlusFab(ThemeSpec spec) {
-    return GestureDetector(
-      onTap: () => _toggleAddPopover(),
+  const _ImportCard({
+    required this.spec,
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        width: 54,
-        height: 54,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: spec.accent),
-        child: RotationTransition(
-          turns: Tween<double>(begin: 0.0, end: 0.125).animate(_fabAnim),
-          child: const Icon(Icons.add, color: Colors.white, size: 28),
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        decoration: BoxDecoration(
+          color: spec.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: spec.glassBorder),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 38, color: iconColor),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: spec.textPrimary,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildAddPopover(ThemeSpec spec) {
-    return SizedBox(
-      width: 220,
-      child: GlassSurface(
-        spec: spec,
-        radius: 18,
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+class _CreateActionTile extends StatelessWidget {
+  final ThemeSpec spec;
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  const _CreateActionTile({
+    required this.spec,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: spec.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: spec.glassBorder),
+        ),
+        child: Row(
           children: [
-            ListTile(dense: true, leading: Icon(Icons.folder_open, color: spec.accent), title: const Text('Files'), onTap: _pickFiles),
-            ListTile(dense: true, leading: const Icon(Icons.cloud_outlined, color: Color(0xFF10B981)), title: const Text('Google Drive'), onTap: () => _toggleAddPopover(false)),
-            ListTile(dense: true, leading: const Icon(Icons.cloud_queue, color: Color(0xFF2563EB)), title: const Text('Dropbox'), onTap: () => _toggleAddPopover(false)),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(fontSize: 14, color: spec.textPrimary),
+              ),
+            ),
+            Icon(icon, size: 22, color: spec.textPrimary),
           ],
         ),
       ),
